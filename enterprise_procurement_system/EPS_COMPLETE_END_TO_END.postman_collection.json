@@ -1,0 +1,134 @@
+{
+  "info": {
+    "name": "EPS - Complete End-to-End User and Admin Workflow",
+    "description": "Run the folders in order. This collection covers registration, login, catalog, product submission, requisition, cart, purchase order approval, UPI sandbox payment, delivery tracking from Chennai to Bengaluru, invoice creation and download, feedback, and admin CSV reports. Update the seed IDs and credentials in collection variables when needed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "userEmail", "value": "rajesh.kumar@abctech.com" },
+    { "key": "userPassword", "value": "password123" },
+    { "key": "adminEmail", "value": "techcraftx09@gmail.com" },
+    { "key": "adminPassword", "value": "passwordz" },
+    { "key": "userId", "value": "20" },
+    { "key": "adminUserId", "value": "5" },
+    { "key": "categoryId", "value": "1" },
+    { "key": "departmentId", "value": "1" },
+    { "key": "supplierId", "value": "3" },
+    { "key": "productId", "value": "7" },
+    { "key": "submittedProductId", "value": "" },
+    { "key": "cartId", "value": "" },
+    { "key": "requisitionId", "value": "" },
+    { "key": "purchaseOrderId", "value": "" },
+    { "key": "poNumber", "value": "" },
+    { "key": "paymentAmount", "value": "" },
+    { "key": "contractId", "value": "" },
+    { "key": "transactionId", "value": "" },
+    { "key": "invoiceId", "value": "" },
+    { "key": "runId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1 - Authentication",
+      "item": [
+        {
+          "name": "Register User",
+          "event": [{ "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('runId', Date.now().toString());", "pm.collectionVariables.set('userEmail', 'employee.' + pm.collectionVariables.get('runId') + '@eps.test');"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"EPS Test Employee\",\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}" }, "url": "{{baseUrl}}/api/auth/register" }
+        },
+        {
+          "name": "Login User",
+          "event": [{ "listen": "test", "script": { "exec": ["const body = pm.response.json();", "if (body.userId) pm.collectionVariables.set('userId', Number(body.userId));", "pm.test('User login succeeds', () => pm.expect(pm.response.code).to.eql(200));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}" }, "url": "{{baseUrl}}/api/auth/login" }
+        },
+        {
+          "name": "Login Admin",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" }, "url": "{{baseUrl}}/api/admin/auth/login" }
+        }
+      ]
+    },
+    {
+      "name": "2 - User Workflow: Product, Requisition and Cart",
+      "item": [
+        { "name": "List Categories", "request": { "method": "GET", "url": "{{baseUrl}}/api/categories" } },
+        { "name": "List Products", "request": { "method": "GET", "url": "{{baseUrl}}/api/products" } },
+        { "name": "Get Selected Product", "request": { "method": "GET", "url": "{{baseUrl}}/api/products/{{productId}}" } },
+        {
+          "name": "Submit Product for Admin Verification",
+          "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('submittedProductId', pm.response.json().productId);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"categoryId\": {{categoryId}},\n  \"productName\": \"EPS Headset {{runId}}\",\n  \"sku\": \"EPS-HS-{{runId}}\",\n  \"brand\": \"EPS Test\",\n  \"unit\": \"PCS\",\n  \"price\": 1500.00,\n  \"description\": \"Product submitted for verification\",\n  \"minimumStock\": 0,\n  \"reorderLevel\": 5\n}" }, "url": "{{baseUrl}}/api/products" }
+        },
+        {
+          "name": "Create Purchase Requisition",
+          "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('requisitionId', pm.response.json().requestId);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"requestNumber\": \"REQ-EPS-{{runId}}\",\n  \"requestedById\": {{userId}},\n  \"departmentId\": {{departmentId}},\n  \"requestDate\": \"2026-08-20\",\n  \"requiredDate\": \"2026-09-05\",\n  \"priority\": \"NORMAL\",\n  \"status\": \"PENDING_APPROVAL\",\n  \"remarks\": \"Complete workflow test\"\n}" }, "url": "{{baseUrl}}/api/purchase-requisitions" }
+        },
+        { "name": "Get Requisition", "request": { "method": "GET", "url": "{{baseUrl}}/api/purchase-requisitions/{{requisitionId}}" } },
+        {
+          "name": "Get or Create Cart",
+          "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 200) pm.collectionVariables.set('cartId', pm.response.json().cartId);"] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/cart/{{userId}}/or-create" }
+        },
+        { "name": "Add Product to Cart", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 2\n}" }, "url": "{{baseUrl}}/api/cart/{{userId}}" } },
+        { "name": "View Cart", "request": { "method": "GET", "url": "{{baseUrl}}/api/cart/{{userId}}" } }
+      ]
+    },
+    {
+      "name": "3 - Purchase Order, Approval and Payment",
+      "item": [
+        {
+          "name": "Create Draft Purchase Order",
+          "event": [{ "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('poNumber', 'PO-EPS-' + Date.now());"] } }, { "listen": "test", "script": { "exec": ["const body = pm.response.json();", "pm.collectionVariables.set('purchaseOrderId', body.poId);", "pm.collectionVariables.set('paymentAmount', body.grandTotal);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"poNumber\": \"{{poNumber}}\",\n  \"supplierId\": {{supplierId}},\n  \"requestedById\": {{userId}},\n  \"cartId\": {{cartId}},\n  \"orderDate\": \"2026-08-20\",\n  \"expectedDeliveryDate\": \"2026-08-28\",\n  \"status\": \"DRAFT\",\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 2, \"unitPrice\": 1500.00, \"tax\": 0.00, \"discount\": 0.00 }]\n}" }, "url": "{{baseUrl}}/api/purchase-orders" }
+        },
+        { "name": "Submit PO", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"SUBMITTED\" }" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status" } },
+        { "name": "Approve PO", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"APPROVED\" }" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status" } },
+        { "name": "Check PO Status", "request": { "method": "GET", "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status" } },
+        { "name": "List Payment Methods", "request": { "method": "GET", "url": "{{baseUrl}}/api/payment-gateway/methods" } },
+        {
+          "name": "Start UPI Sandbox Payment",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('transactionId', pm.response.json().transactionId);", "pm.test('Payment OTP created', () => pm.expect(pm.response.code).to.eql(201));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"initiatedById\": {{userId}},\n  \"paymentMethod\": \"UPI\",\n  \"amount\": {{paymentAmount}}\n}" }, "url": "{{baseUrl}}/api/payment-gateway/payments" }
+        },
+        { "name": "Confirm OTP 123456", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"otp\": \"123456\" }" }, "url": "{{baseUrl}}/api/payment-gateway/payments/{{transactionId}}/confirm-otp" } },
+        { "name": "Verify PO is PAID", "request": { "method": "GET", "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}" } }
+      ]
+    },
+    {
+      "name": "4 - Delivery Tracking, Feedback and Invoice",
+      "item": [
+        { "name": "Tracking: Shipment Created Chennai", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"CREATED\",\n  \"trackingNumber\": \"TRK-EPS-{{runId}}\",\n  \"carrierName\": \"BlueDart\",\n  \"location\": \"Chennai Warehouse\",\n  \"eta\": \"2026-08-25T18:00:00\",\n  \"note\": \"Package created in Chennai\"\n}" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/tracking" } },
+        { "name": "Tracking: Arrived Bengaluru", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"IN_TRANSIT\",\n  \"trackingNumber\": \"TRK-EPS-{{runId}}\",\n  \"carrierName\": \"BlueDart\",\n  \"location\": \"Bengaluru Distribution Center\",\n  \"eta\": \"2026-08-25T12:00:00\",\n  \"note\": \"Arrived in Bengaluru after transit\"\n}" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/tracking" } },
+        { "name": "Tracking: Out for Delivery", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"OUT_FOR_DELIVERY\",\n  \"trackingNumber\": \"TRK-EPS-{{runId}}\",\n  \"carrierName\": \"BlueDart\",\n  \"location\": \"Bengaluru Delivery Hub\",\n  \"eta\": \"2026-08-25T17:00:00\",\n  \"note\": \"Courier is out for delivery\"\n}" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/tracking" } },
+        { "name": "Tracking: Delivered and Notify User", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"DELIVERED\",\n  \"trackingNumber\": \"TRK-EPS-{{runId}}\",\n  \"carrierName\": \"BlueDart\",\n  \"location\": \"Bengaluru Requester Office\",\n  \"actualArrivalAt\": \"2026-08-25T16:30:00\",\n  \"note\": \"Package delivered successfully\"\n}" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/tracking/{{userId}}" } },
+        { "name": "Get Final Tracking", "request": { "method": "GET", "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/tracking" } },
+        { "name": "Submit Delivery Feedback", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"review\": \"Fast delivery and good packaging\",\n  \"description\": \"Delivered from Chennai to Bengaluru in good condition\"\n}" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/feedback/{{userId}}" } },
+        {
+          "name": "Create Invoice",
+          "event": [{ "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('invoiceNumber', 'INV-EPS-' + Date.now());"] } }, { "listen": "test", "script": { "exec": ["pm.collectionVariables.set('invoiceId', pm.response.json().invoiceId);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"invoiceNumber\": \"{{invoiceNumber}}\",\n  \"invoiceDate\": \"2026-08-25\",\n  \"subtotal\": {{paymentAmount}},\n  \"tax\": 0.00,\n  \"discount\": 0.00,\n  \"totalAmount\": {{paymentAmount}},\n  \"status\": \"PAID\"\n}" }, "url": "{{baseUrl}}/api/invoices" }
+        },
+        { "name": "View Invoice", "request": { "method": "GET", "url": "{{baseUrl}}/api/invoices/{{invoiceId}}" } },
+        { "name": "Download Invoice CSV", "request": { "method": "GET", "url": "{{baseUrl}}/api/invoices/{{invoiceId}}/download" } },
+        { "name": "List My Invoices", "request": { "method": "GET", "url": "{{baseUrl}}/api/invoices/my?userId={{userId}}" } }
+      ]
+    },
+    {
+      "name": "5 - Admin Verification and CSV Downloads",
+      "description": "Run with admin credentials. CSV responses are attachments; in Postman use Send and Download to save each file.",
+      "item": [
+        { "name": "Admin List Products", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/products" } },
+        { "name": "Admin Verify Submitted Product", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "PATCH", "url": "{{baseUrl}}/api/admin/products/{{submittedProductId}}/verify?verified=true" } },
+        { "name": "Admin List Purchase Orders", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/purchase-orders" } },
+        { "name": "Admin List Invoices", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/invoices" } },
+        { "name": "Download Products CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/products/download" } },
+        { "name": "Download Suppliers CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/suppliers/download" } },
+        { "name": "Download Organizations CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/organizations/download" } },
+        { "name": "Download Carts CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/carts/download" } },
+        { "name": "Download Purchase Orders CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/purchase-orders/download" } },
+        { "name": "Download Invoices CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/invoices/download" } },
+        { "name": "Download Payments CSV", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/admin/reports/payments/download" } }
+      ]
+    }
+  ]
+}

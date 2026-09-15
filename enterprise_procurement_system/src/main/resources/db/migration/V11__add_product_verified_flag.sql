@@ -1,0 +1,4 @@
+ALTER TABLE product
+    ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE;
+
+UPDATE product SET verified = TRUE WHERE status = 'ACTIVE';

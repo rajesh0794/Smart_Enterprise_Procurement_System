@@ -1,0 +1,69 @@
+package com.eps.entity.procurement;
+
+import com.eps.entity.organization.Department;
+import com.eps.entity.organization.User;
+import jakarta.persistence.*;
+import lombok.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "purchase_request")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class PurchaseRequisition {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "request_id")
+    private Long requestId;
+
+    @Column(name = "request_number", nullable = false, unique = true, length = 30)
+    private String requestNumber;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "requested_by", nullable = false)
+    private User requestedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "department_id", nullable = false)
+    private Department department;
+
+    @Column(name = "request_date", nullable = false)
+    private LocalDate requestDate;
+
+    @Column(name = "required_date")
+    private LocalDate requiredDate;
+
+    @Column(length = 20)
+    @Builder.Default
+    private String priority = "NORMAL";
+
+    @Column(length = 30, nullable = false)
+    @Builder.Default
+    private String status = "PENDING_APPROVAL";
+
+    @Column(length = 500)
+    private String remarks;
+
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now();
+        if (this.requestDate == null) this.requestDate = LocalDate.now();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
+}

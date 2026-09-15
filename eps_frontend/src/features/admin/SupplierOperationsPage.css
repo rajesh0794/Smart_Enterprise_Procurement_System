@@ -1,0 +1,391 @@
+/* Supplier Operations Page CSS */
+
+.supplier-ops-page {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 0 40px;
+}
+
+/* Supplier Switch Bar */
+.supplier-tab-switch-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid #dce6de;
+  border-radius: 10px;
+}
+
+.switch-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #6a8276;
+}
+
+.supplier-pill-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vendor-select-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #f7faf8;
+  border: 1px solid #d4e2d8;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b564a;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vendor-select-pill:hover {
+  background: #ebf5ee;
+  border-color: #17483c;
+  color: #17483c;
+}
+
+.vendor-select-pill.active {
+  background: #17483c;
+  color: #ffffff;
+  border-color: #17483c;
+  box-shadow: 0 2px 8px rgba(23, 72, 60, 0.2);
+}
+
+.vendor-select-pill small {
+  opacity: 0.8;
+  font-size: 10px;
+}
+
+/* Supplier Profile Hero Card */
+.supplier-profile-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px;
+  background: #ffffff;
+  border: 1px solid #d8e5dc;
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(23, 72, 60, 0.04);
+  margin-bottom: 22px;
+}
+
+@media (max-width: 768px) {
+  .supplier-profile-hero-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.supplier-avatar-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: #eaf4ed;
+  color: #17483c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.supplier-info-meta {
+  flex: 1;
+}
+
+.supplier-info-meta h2 {
+  font-size: 20px;
+  font-weight: 800;
+  color: #12372c;
+  margin: 0;
+}
+
+.rating-badge-star {
+  background: #fef7e9;
+  color: #8c5b1c;
+  border: 1px solid #fae6c0;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.supplier-sub {
+  font-size: 12px;
+  color: #556c60;
+  margin: 4px 0 10px;
+}
+
+.supplier-bank-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: #61776d;
+}
+
+.supplier-bank-pill-row span {
+  background: #f4f8f5;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid #e1ebe3;
+}
+
+.supplier-status-col {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.status-badge-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e3f5e9;
+  color: #176a44;
+  border: 1px solid #bfe7cb;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+
+.supplier-status-col small {
+  font-size: 11px;
+  color: #6a8275;
+}
+
+/* Supplier Orders Feed */
+.supplier-orders-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.supplier-order-box {
+  background: #ffffff;
+  border: 1px solid #dce6de;
+  border-radius: 10px;
+  padding: 18px 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+  transition: all 0.2s ease;
+}
+
+.supplier-order-box:hover {
+  border-color: #bad3c3;
+  box-shadow: 0 4px 14px rgba(23, 72, 60, 0.06);
+}
+
+.order-box-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.po-title-num {
+  font-size: 16px;
+  font-weight: 800;
+  color: #143e32;
+}
+
+.payment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
+.payment-pill.paid {
+  background: #e3f5e9;
+  color: #1a6b47;
+  border: 1px solid #bde7ca;
+}
+
+.payment-pill.pending {
+  background: #fef7e9;
+  color: #8c5b1c;
+  border: 1px solid #fae6c0;
+}
+
+.order-amount-display {
+  font-size: 18px;
+  font-weight: 800;
+  color: #17483c;
+}
+
+.order-product-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #f8faf8;
+  border: 1px solid #e7eee9;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.prod-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #183e33;
+}
+
+.prod-cat-tag {
+  font-size: 11px;
+  font-weight: 700;
+  background: #eaf3ed;
+  color: #245a46;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+/* Logistics Status Bar */
+.logistics-status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #f3f8f5;
+  border: 1px solid #dce8e0;
+  border-radius: 8px;
+}
+
+@media (max-width: 650px) {
+  .logistics-status-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
+
+.delivery-status-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.ds-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #d2e0d6;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #385346;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ds-pill-btn .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ds-pill-btn:hover {
+  background: #f0f7f2;
+}
+
+.ds-pill-btn.active {
+  background: #17483c;
+  color: #ffffff;
+  border-color: #17483c;
+}
+
+/* Vendor Product Catalog Grid */
+.vendor-products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.vendor-product-card {
+  background: #ffffff;
+  border: 1px solid #dce7df;
+  border-radius: 10px;
+  padding: 18px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+}
+
+.vp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.stock-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.stock-tag.in-stock {
+  background: #e3f5e9;
+  color: #1a6b47;
+}
+
+.vendor-product-card h4 {
+  font-size: 14px;
+  font-weight: 700;
+  color: #143d31;
+  margin: 0 0 2px;
+}
+
+.vp-brand {
+  font-size: 11px;
+  font-weight: 600;
+  color: #799185;
+  margin: 0 0 8px;
+}
+
+.vp-desc {
+  font-size: 11px;
+  color: #556c60;
+  line-height: 1.4;
+  margin: 0 0 12px;
+}
+
+.vp-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid #edf4ee;
+}
+
+.vp-footer strong {
+  font-size: 15px;
+  color: #17483c;
+}
+
+.status-verified-pill {
+  font-size: 10px;
+  font-weight: 700;
+  background: #eaf4ed;
+  color: #1e6749;
+  padding: 2px 6px;
+  border-radius: 4px;
+}

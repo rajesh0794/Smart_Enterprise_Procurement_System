@@ -1,0 +1,165 @@
+{
+  "info": {
+    "name": "EPS - Purchase Order to Delivery and UPI Payment",
+    "description": "End-to-end sample: create an approved purchase order, track shipment, pay by UPI, confirm OTP, complete delivery, and verify the final state.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "supplierId", "value": "1" },
+    { "key": "userId", "value": "4" },
+    { "key": "productId", "value": "1" },
+    { "key": "poId", "value": "" },
+    { "key": "transactionId", "value": "" },
+    { "key": "paymentAmount", "value": "10030.00" }
+  ],
+  "item": [
+    {
+      "name": "1. Create Approved Purchase Order",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"poNumber\": \"PO-TEST-{{$timestamp}}\",\n  \"supplierId\": {{supplierId}},\n  \"requestedById\": {{userId}},\n  \"orderDate\": \"2026-08-19\",\n  \"expectedDeliveryDate\": \"2026-08-25\",\n  \"status\": \"APPROVED\",\n  \"items\": [\n    {\n      \"productId\": {{productId}},\n      \"quantity\": 10,\n      \"unitPrice\": 850.00,\n      \"tax\": 1530.00,\n      \"discount\": 0.00\n    }\n  ]\n}"
+        },
+        "url": "{{baseUrl}}/api/purchase-orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('PO created', function () { pm.response.to.have.status(201); });",
+              "var json = pm.response.json();",
+              "pm.collectionVariables.set('poId', json.poId);",
+              "pm.collectionVariables.set('paymentAmount', json.grandTotal);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Mark Shipment In Transit and Notify User",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"IN_TRANSIT\",\n  \"trackingNumber\": \"TRK-TEST-{{$timestamp}}\",\n  \"carrierName\": \"DHL\",\n  \"location\": \"Bengaluru Distribution Center\",\n  \"eta\": \"2026-08-25T18:00:00\",\n  \"note\": \"Shipment is in transit\"\n}"
+        },
+        "url": "{{baseUrl}}/api/purchase-orders/{{poId}}/tracking/{{userId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Tracking updated', function () { pm.response.to.have.status(200); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Initiate UPI Payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"purchaseOrderId\": {{poId}},\n  \"initiatedById\": {{userId}},\n  \"paymentMethod\": \"UPI\",\n  \"amount\": {{paymentAmount}}\n}"
+        },
+        "url": "{{baseUrl}}/api/payment-gateway/payments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Payment initiated', function () { pm.response.to.have.status(201); });",
+              "var json = pm.response.json();",
+              "pm.collectionVariables.set('transactionId', json.transactionId);",
+              "pm.test('Sandbox OTP is available', function () { pm.expect(json.sandboxOtp).to.eql('123456'); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Confirm UPI Payment OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"otp\": \"123456\"\n}"
+        },
+        "url": "{{baseUrl}}/api/payment-gateway/payments/{{transactionId}}/confirm-otp"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Payment successful', function () { pm.response.to.have.status(200); });",
+              "pm.test('Payment status is SUCCESS', function () { pm.expect(pm.response.json().status).to.eql('SUCCESS'); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Mark Delivered and Notify User",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"DELIVERED\",\n  \"trackingNumber\": \"TRK-TEST-{{$timestamp}}\",\n  \"carrierName\": \"DHL\",\n  \"location\": \"Requester Office\",\n  \"actualArrivalAt\": \"2026-08-25T16:30:00\",\n  \"note\": \"Package delivered successfully\"\n}"
+        },
+        "url": "{{baseUrl}}/api/purchase-orders/{{poId}}/tracking/{{userId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Delivery updated', function () { pm.response.to.have.status(200); });",
+              "pm.test('Delivery status is DELIVERED', function () { pm.expect(pm.response.json().status).to.eql('DELIVERED'); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Get Final Tracking",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/purchase-orders/{{poId}}/tracking"
+      }
+    },
+    {
+      "name": "7. Get Final Purchase Order",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/purchase-orders/{{poId}}"
+      }
+    }
+  ]
+}
