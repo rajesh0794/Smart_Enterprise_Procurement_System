@@ -20,3 +20,5 @@ eps_backend/target/
 *.log
 .DS_Store
 Thumbs.db
+.env
+local.properties
