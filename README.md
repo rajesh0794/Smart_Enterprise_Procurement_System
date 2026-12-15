@@ -16,7 +16,7 @@ An enterprise-grade, role-isolated procurement platform built with **Spring Boot
 
 ---
 
-## ✨ Key Highlights
+##  Key Highlights
 
 - **8 Enterprise Role Portals**: `EMPLOYEE`, `MANAGER`, `FINANCE`, `PROCUREMENT_HEAD`, `WAREHOUSE`, `AUDITOR`, `ADMIN`, and `SUPPLIER`
 - **Strict Separation of Duties**:
@@ -31,7 +31,7 @@ An enterprise-grade, role-isolated procurement platform built with **Spring Boot
 
 ---
 
-## 🔄 6-Stage Procurement Pipeline
+## 6-Stage Procurement Pipeline
 
 ```text
 01. Employee         ──▶ Raises requisition from image-free catalog
@@ -44,7 +44,7 @@ An enterprise-grade, role-isolated procurement platform built with **Spring Boot
 
 ---
 
-## 🏗️ Architecture
+##  Architecture
 
 ```text
 React 19 + Vite (Vercel / localhost:5173)
@@ -63,7 +63,7 @@ Neon PostgreSQL (Smart_Eps · Flyway V1–V41)
 
 ---
 
-## 🚀 Quick Start
+##  Quick Start
 
 ### 1. Backend (`eps_backend`)
 Configure your environment variables (`.env` / system env) for Neon PostgreSQL, JWT secret, SMTP, and Neon S3 storage, then run:
@@ -82,7 +82,7 @@ Open `http://localhost:5173/`.
 
 ---
 
-## 📚 Documentation
+##  Documentation
 
 - **[COMPLETE_PROJECT_DOCUMENTATION.md](./COMPLETE_PROJECT_DOCUMENTATION.md)** — Full system specification, stack, security, Neon DB/S3, and deployment
 - **[ARCHITECTURE_AND_FLOWS.md](./ARCHITECTURE_AND_FLOWS.md)** — Detailed architecture and sequence flows
