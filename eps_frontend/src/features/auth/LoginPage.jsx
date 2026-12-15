@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import {
   ArrowRight,
-  CheckCircle2,
-  Database,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -10,7 +8,6 @@ import {
   ShieldCheck,
   Sparkles,
   User,
-  Workflow,
 } from 'lucide-react'
 import { loginUser, registerUser } from '../../services/authApi'
 import { normalizeRole } from '../../config/roles'
@@ -142,15 +139,6 @@ const supplierQuickAccounts = [
   { label: 'Slack Technologies (Collab)', fullName: 'Slack Technologies', email: 'sales@slack.eps' },
 ]
 
-const procurementFlowSteps = [
-  { step: '01', actor: 'Employee', action: 'Selects catalog items & raises requisition' },
-  { step: '02', actor: 'Manager (L1)', action: 'Validates team necessity (SoD locked)' },
-  { step: '03', actor: 'Finance (L2)', action: 'Reserves dept budget & verifies ±2% match' },
-  { step: '04', actor: 'Proc Head (L3)', action: 'Exclusive final sign-off -> PO issued' },
-  { step: '05', actor: 'Supplier & Warehouse', action: 'Updates dispatch -> QR Goods Receipt (GRN)' },
-  { step: '06', actor: 'Payout & Outbox', action: 'Disburses settlement, emails & SSE alerts' },
-]
-
 function LoginPage({ onLogin }) {
   const [selectedRoleKey, setSelectedRoleKey] = useState('EMPLOYEE')
   const [selectedSupplierEmail, setSelectedSupplierEmail] = useState(supplierQuickAccounts[0].email)
@@ -273,10 +261,10 @@ function LoginPage({ onLogin }) {
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
-          requestError.message ||
-          (isRegistering
-            ? 'Registration failed. Please check your details and try again.'
-            : 'Login failed. Check your credentials and try again.')
+        requestError.message ||
+        (isRegistering
+          ? 'Registration failed. Please check your details and try again.'
+          : 'Login failed. Check your credentials and try again.')
       )
     } finally {
       setIsSubmitting(false)
@@ -284,62 +272,9 @@ function LoginPage({ onLogin }) {
   }
 
   return (
-    <main className="login-page entry-landing-page">
-      <div className="entry-split-shell">
-        {/* Left Hero: How Procure Flow Works & Flow Diagram */}
-        <section className="entry-showcase" aria-label="Platform Overview and Flow">
-          <div className="entry-eyebrow-pill">
-            <Workflow size={14} />
-            <span>Smart Enterprise Procurement System · EPS v2</span>
-          </div>
-
-          <h2 className="entry-headline">
-            End-to-end corporate procurement with stage-enforced governance.
-          </h2>
-          <p className="entry-lead">
-            <strong>Procure Flow</strong> replaces scattered email and spreadsheet requests with a
-            unified, role-isolated pipeline. Every requisition moves through strict
-            Separation-of-Duties approvals, automated budget reservation, and ±2% three-way
-            invoice matching backed by Neon PostgreSQL and S3 storage.
-          </p>
-
-          <div className="entry-flow-card">
-            <div className="entry-flow-head">
-              <strong>Live Procurement Pipeline Flow</strong>
-              <span>6 Audited Stages</span>
-            </div>
-            <div className="entry-flow-grid">
-              {procurementFlowSteps.map((item) => (
-                <div className="entry-flow-step" key={item.step}>
-                  <span className="flow-step-num">{item.step}</span>
-                  <div>
-                    <strong>{item.actor}</strong>
-                    <small>{item.action}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="entry-highlights">
-            <div className="entry-highlight-item">
-              <ShieldCheck size={16} />
-              <span>JWT RBAC &amp; HttpOnly Refresh</span>
-            </div>
-            <div className="entry-highlight-item">
-              <Database size={16} />
-              <span>Neon Postgres + S3 + Outbox</span>
-            </div>
-            <div className="entry-highlight-item">
-              <CheckCircle2 size={16} />
-              <span>8 Specialized Role Portals</span>
-            </div>
-          </div>
-        </section>
-
-        {/* Right Column: Clean Login Card with Select Role Dropdown */}
-        <div className="login-panel-col">
-          <section className="login-card" aria-labelledby="login-title">
+    <main className="login-page">
+      <div className="login-shell">
+        <section className="login-card" aria-labelledby="login-title">
             <div className="login-logo-header">
               <img src={logoSvg} alt="Procure Flow Enterprise Platform" className="login-brand-svg" />
             </div>
@@ -503,11 +438,10 @@ function LoginPage({ onLogin }) {
                 {isRegistering ? 'Sign in' : 'Create one'}
               </button>
             </p>
-            <p className="login-subnote">
-              <ShieldCheck size={14} /> JWT RBAC · Separation of Duties Active
-            </p>
-          </footer>
-        </div>
+          <p className="login-subnote">
+            <ShieldCheck size={14} /> JWT RBAC · Separation of Duties Active
+          </p>
+        </footer>
       </div>
     </main>
   )
