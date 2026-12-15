@@ -1,21 +1,89 @@
-# Smart Procurement & Purchase Order Management System
+<div align="center">
 
-An end-to-end, role-based web platform to raise, approve, fulfil, and pay for procurement requests across **User**, **Admin**, and **Supplier** workflows.
+# Smart Enterprise Procurement System (EPS · Procure Flow)
 
-## Tech Stack
-- **Frontend:** React, Vite, React Router, Axios, Recharts, lucide-react, Context API
-- **Backend:** Java, Spring Boot, Spring Web MVC, Spring Data JPA, Spring Security + JWT, Spring Mail (SMTP), Lombok
-- **Database & Tools:** MySQL, Hibernate ORM, Maven, REST/JSON, CSV Export, Git
+**Procure smarter. Approve faster.**
 
-## Core Modules
-- **User (Employee):** Register/login, raise purchase requests with auto-calculated totals and justification, track approval and live supplier delivery status, and submit ratings/feedback once delivered.
-- **Admin (Manager):** Review requests, approve/reject with remarks, process payments (UPI/bank) and purchase orders, track order lifecycles, and export request/payment CSV reports.
-- **Supplier (Vendor):** Onboard with GST, TIN, bank, and UPI details; log in; view assigned orders and received payments; and update real-time delivery status (`PENDING`, `ACTIVE`, `INACTIVE`, `BLOCKED`).
+An enterprise-grade, role-isolated procurement platform built with **Spring Boot 3.5.4 (Java 21)**, **React 19 + Vite**, **Neon PostgreSQL (Flyway V1–V41)**, and **Neon S3-Compatible Storage**.
 
-## Key Capabilities
-- **JWT Security & RBAC:** Stateless token authentication and role-separated dashboards/endpoints.
-- **End-to-End Flow:** Request → Approval/Rejection → Payment & PO → Delivery Updates → Post-Delivery Rating.
-- **Notifications & Reporting:** Automated SMTP email alerts on status changes plus CSV exports for requests, payments, and supplier history.
-```[cite: 1]
+[![Java](https://img.shields.io/badge/Java-21-A63F1B?style=flat-square)](https://openjdk.org/projects/jdk/21/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-2F7D4F?style=flat-square)](https://spring.io/projects/spring-boot)
+[![React](https://img.shields.io/badge/React-19-2B6CB0?style=flat-square)](https://react.dev/)
+[![PostgreSQL](https://img.shields.io/badge/Neon%20PostgreSQL-Flyway%20V1--V41-3F7D6B?style=flat-square)](https://neon.tech/)
+[![Vercel](https://img.shields.io/badge/Frontend-Vercel%20Ready-27211F?style=flat-square)](https://vercel.com/)
 
-Would you like to expand this with setup instructions, environment variables, or API endpoint tables?
+</div>
+
+---
+
+## ✨ Key Highlights
+
+- **8 Enterprise Role Portals**: `EMPLOYEE`, `MANAGER`, `FINANCE`, `PROCUREMENT_HEAD`, `WAREHOUSE`, `AUDITOR`, `ADMIN`, and `SUPPLIER`
+- **Strict Separation of Duties**:
+  - Requesters cannot approve their own requisitions
+  - Stage 1 (`MANAGER`) → Stage 2 (`FINANCE`) → Stage 3 (`PROCUREMENT_HEAD` exclusive final sign-off)
+  - Payout initiation/confirmation blocks the original requester
+- **±2% Three-Way Invoice Matching**: Automated PO vs. GRN vs. Invoice variance detection persisted on `Invoice`
+- **JWT + HttpOnly Refresh Cookies**: Stateless access tokens, `httpOnly` `eps_refresh_token` cookies, BCrypt hashing, and 5-attempt lockout
+- **Transactional Outbox & Real-Time Alerts**: `FOR UPDATE SKIP LOCKED` outbox relay, `processed_event` idempotency, Server-Sent Events (`/api/notifications/stream`), and Gmail/Mailhog SMTP
+- **Neon S3-Compatible Storage**: Zero-dependency Java 21 AWS SigV4 client for attachments, invoices, and receipts
+- **Warm Peach & Terracotta UI**: Single unified `src/index.css` design system (`#FFE5B4` peach, `#A63F1B` terracotta, `#27211F` sidebar, light & dark themes)
+
+---
+
+## 🔄 6-Stage Procurement Pipeline
+
+```text
+01. Employee         ──▶ Raises requisition from image-free catalog
+02. Manager (L1)     ──▶ Validates department necessity (SoD locked)
+03. Finance (L2)     ──▶ Reserves budget & verifies ±2% 3-way match
+04. Proc Head (L3)   ──▶ Exclusive final sign-off & Purchase Order (PO)
+05. Supplier & GRN   ──▶ Dispatch updates ──▶ Warehouse QR Goods Receipt
+06. Payout & Outbox  ──▶ Settlement disbursed + SSE & email notifications
+```
+
+---
+
+## 🏗️ Architecture
+
+```text
+React 19 + Vite (Vercel / localhost:5173)
+        │  JWT Bearer + HttpOnly Refresh Cookie + SSE
+        ▼
+Spring Boot 3.5.4 REST API (SecurityConfig + @PreAuthorize)
+        ├── Auth & RBAC (JwtService, AuthServiceImpl)
+        ├── Procurement & SoD (PurchaseRequisitionServiceImpl)
+        ├── Finance & ±2% 3-Way Match (FinanceEnhancementController)
+        ├── Outbox Relay & SSE/Gmail (OutboxRelayService, SseNotificationHub)
+        └── S3 Storage (NeonS3StorageService -> Neon S3 Bucket)
+        │
+        ▼
+Neon PostgreSQL (Smart_Eps · Flyway V1–V41)
+```
+
+---
+
+## 🚀 Quick Start
+
+### 1. Backend (`eps_backend`)
+Configure your environment variables (`.env` / system env) for Neon PostgreSQL, JWT secret, SMTP, and Neon S3 storage, then run:
+```powershell
+cd eps_backend
+.\mvnw.cmd spring-boot:run
+```
+
+### 2. Frontend (`eps_frontend`)
+```powershell
+cd eps_frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173/`.
+
+---
+
+## 📚 Documentation
+
+- **[COMPLETE_PROJECT_DOCUMENTATION.md](./COMPLETE_PROJECT_DOCUMENTATION.md)** — Full system specification, stack, security, Neon DB/S3, and deployment
+- **[ARCHITECTURE_AND_FLOWS.md](./ARCHITECTURE_AND_FLOWS.md)** — Detailed architecture and sequence flows
+- **[DEMO_LOGINS.md](./DEMO_LOGINS.md)** — Demo account reference (for `VITE_DEMO_MODE=true`)
