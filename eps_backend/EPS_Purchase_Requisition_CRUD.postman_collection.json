@@ -1,0 +1,97 @@
+{
+  "info": {
+    "name": "EPS - Isolated Purchase Requisition CRUD",
+    "description": "Run requests in order. This collection deletes the old requisition ID 4 first, creates only its own product, requisition, and requisition item, then removes all records it created. It never deletes the baseline administrator, user, department, or category.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "adminEmail", "value": "techcraftx09@gmail.com" },
+    { "key": "adminPassword", "value": "passwordz" },
+    { "key": "adminToken", "value": "" },
+    { "key": "requestedById", "value": "1" },
+    { "key": "departmentId", "value": "1" },
+    { "key": "categoryId", "value": "1" },
+    { "key": "legacyRequisitionId", "value": "4" },
+    { "key": "productId", "value": "" },
+    { "key": "requisitionId", "value": "" },
+    { "key": "requisitionItemId", "value": "" },
+    { "key": "runId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Authenticate and resolve existing IDs",
+      "item": [
+        {
+          "name": "1.1 Admin login",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin login succeeds', () => pm.response.to.have.status(200));", "const body = pm.response.json();", "if (body.token) pm.collectionVariables.set('adminToken', body.token);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\\n  \\\"email\\\": \\\"{{adminEmail}}\\\",\\n  \\\"password\\\": \\\"{{adminPassword}}\\\"\\n}" }, "url": "{{baseUrl}}/api/admin/auth/login" }
+        },
+        {
+          "name": "1.2 Get users (set requestedById if needed)",
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/users" }
+        },
+        {
+          "name": "1.3 Get departments (set departmentId if needed)",
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/departments" }
+        },
+        {
+          "name": "1.4 Get categories (set categoryId if needed)",
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/categories" }
+        }
+      ]
+    },
+    {
+      "name": "2. Remove old inserted requisition",
+      "description": "DELETE /purchase-requisitions/4 removes the requisition and its request items/approval history because those foreign keys use ON DELETE CASCADE. If it has a purchase order, delete that purchase order first because its foreign key is not cascading.",
+      "item": [
+        {
+          "name": "2.1 Delete legacy requisition ID 4",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Legacy record is deleted or was already absent', () => pm.expect([204, 404]).to.include(pm.response.code));"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "DELETE", "url": "{{baseUrl}}/api/purchase-requisitions/{{legacyRequisitionId}}" }
+        }
+      ]
+    },
+    {
+      "name": "3. Create test records",
+      "item": [
+        {
+          "name": "3.1 Create product",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('runId', Date.now().toString());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Product is created', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('productId', pm.response.json().productId);"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\\n  \\\"categoryId\\\": {{categoryId}},\\n  \\\"productName\\\": \\\"Requisition API Test Product {{runId}}\\\",\\n  \\\"sku\\\": \\\"REQ-TEST-{{runId}}\\\",\\n  \\\"brand\\\": \\\"EPS Test\\\",\\n  \\\"unit\\\": \\\"PCS\\\",\\n  \\\"price\\\": 2499.00,\\n  \\\"description\\\": \\\"Temporary product created by the requisition CRUD collection\\\",\\n  \\\"minimumStock\\\": 0,\\n  \\\"maximumStock\\\": 20,\\n  \\\"reorderLevel\\\": 2\\n}" }, "url": "{{baseUrl}}/api/products" }
+        },
+        {
+          "name": "3.2 Create requisition",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Requisition is created', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('requisitionId', pm.response.json().requestId);"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\\n  \\\"requestNumber\\\": \\\"REQ-TEST-{{runId}}\\\",\\n  \\\"requestedById\\\": {{requestedById}},\\n  \\\"departmentId\\\": {{departmentId}},\\n  \\\"requestDate\\\": \\\"2026-08-14\\\",\\n  \\\"requiredDate\\\": \\\"2026-08-21\\\",\\n  \\\"priority\\\": \\\"NORMAL\\\",\\n  \\\"status\\\": \\\"PENDING_APPROVAL\\\",\\n  \\\"remarks\\\": \\\"Temporary requisition created by Postman CRUD test\\\"\\n}" }, "url": "{{baseUrl}}/api/purchase-requisitions" }
+        },
+        {
+          "name": "3.3 Create requisition item",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Requisition item is created', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('requisitionItemId', pm.response.json().itemId);"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\\n  \\\"purchaseRequisitionId\\\": {{requisitionId}},\\n  \\\"productId\\\": {{productId}},\\n  \\\"quantity\\\": 2,\\n  \\\"remarks\\\": \\\"Temporary requisition item\\\"\\n}" }, "url": "{{baseUrl}}/api/purchase-requisition-items" }
+        }
+      ]
+    },
+    {
+      "name": "4. Verify and update",
+      "item": [
+        { "name": "4.1 Get requisition by ID", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/purchase-requisitions/{{requisitionId}}" } },
+        {
+          "name": "4.2 Update requisition (body deliberately has no requestId)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Update succeeds without altering the primary key', () => pm.response.to.have.status(200));", "pm.test('Same requisition remains', () => pm.expect(pm.response.json().requestId).to.eql(Number(pm.collectionVariables.get('requisitionId')));"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\\n  \\\"requestNumber\\\": \\\"REQ-TEST-{{runId}}\\\",\\n  \\\"requestedById\\\": {{requestedById}},\\n  \\\"departmentId\\\": {{departmentId}},\\n  \\\"requestDate\\\": \\\"2026-08-14\\\",\\n  \\\"requiredDate\\\": \\\"2026-08-28\\\",\\n  \\\"priority\\\": \\\"HIGH\\\",\\n  \\\"status\\\": \\\"PENDING_APPROVAL\\\",\\n  \\\"remarks\\\": \\\"Updated by the isolated Postman test\\\"\\n}" }, "url": "{{baseUrl}}/api/purchase-requisitions/{{requisitionId}}" }
+        },
+        { "name": "4.3 Get all requisitions", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/purchase-requisitions" } }
+      ]
+    },
+    {
+      "name": "5. Clean up every test record",
+      "description": "Run this folder even when a test fails. Children are deleted before parents, leaving the database as it was before this collection ran.",
+      "item": [
+        { "name": "5.1 Delete requisition item", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "DELETE", "url": "{{baseUrl}}/api/purchase-requisition-items/{{requisitionItemId}}" } },
+        { "name": "5.2 Delete requisition", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "DELETE", "url": "{{baseUrl}}/api/purchase-requisitions/{{requisitionId}}" } },
+        { "name": "5.3 Delete product", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] }, "method": "DELETE", "url": "{{baseUrl}}/api/products/{{productId}}" } }
+      ]
+    }
+  ]
+}

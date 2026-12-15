@@ -1,0 +1,761 @@
+{
+  "info": {
+    "name": "EPS - Complete Project Collection",
+    "description": "Complete Enterprise Procurement System collection for auth, setup data, supplier/contract management, product verification, cart, requisition, purchase order, payment gateway, and invoice flows.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "userToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "userId", "value": "1" },
+    { "key": "departmentId", "value": "1" },
+    { "key": "organizationId", "value": "1" },
+    { "key": "categoryId", "value": "1" },
+    { "key": "productId", "value": "1" },
+    { "key": "supplierId", "value": "1" },
+    { "key": "contractId", "value": "1" },
+    { "key": "requisitionId", "value": "1" },
+    { "key": "purchaseOrderId", "value": "1" },
+    { "key": "transactionId", "value": "1" },
+    { "key": "invoiceId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register User",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Rakesh Kumar\",\n  \"email\": \"rakesh.kumar@eps.test\",\n  \"password\": \"password123\",\n  \"organizationId\": 1,\n  \"roleId\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.token) pm.collectionVariables.set('userToken', j.token);",
+                  "  if (j.email) pm.collectionVariables.set('loginEmail', j.email);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"rajesh.kumar@abctech.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.token) pm.collectionVariables.set('adminToken', j.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"techcraftx09@gmail.com\",\n  \"password\": \"passwordz\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "auth", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Master Data",
+      "item": [
+        {
+          "name": "Create Organization",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationName\": \"TechCraft Solutions\",\n  \"organizationCode\": \"ABC001\",\n  \"email\": \"hello@techcraft.com\",\n  \"phone\": \"+91-9000000001\",\n  \"website\": \"https://techcraft.example\",\n  \"address\": \"Bengaluru\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"country\": \"India\",\n  \"postalCode\": \"560001\",\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/organizations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "organizations"]
+            }
+          }
+        },
+        {
+          "name": "Get Organizations",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/organizations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "organizations"]
+            }
+          }
+        },
+        {
+          "name": "Create Department",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.departmentId) pm.collectionVariables.set('departmentId', j.departmentId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": {{organizationId}},\n  \"departmentName\": \"Procurement\",\n  \"departmentCode\": \"PROC\",\n  \"managerId\": 1,\n  \"description\": \"Procurement department\",\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/departments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "departments"]
+            }
+          }
+        },
+        {
+          "name": "Create Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.categoryId) pm.collectionVariables.set('categoryId', j.categoryId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoryName\": \"Office Supplies\",\n  \"description\": \"Office equipment and stationery\",\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/categories",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "categories"]
+            }
+          }
+        },
+        {
+          "name": "Get Categories",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/categories",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "categories"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Supplier & Contract",
+      "item": [
+        {
+          "name": "Create Supplier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.supplierId) pm.collectionVariables.set('supplierId', j.supplierId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierName\": \"BluePeak Traders\",\n  \"supplierCode\": \"BP-001\",\n  \"email\": \"sales@bluepeak.example\",\n  \"phone\": \"+91-9000000099\",\n  \"gstNumber\": \"29ABCDE1234F1Z9\",\n  \"taxNumber\": \"TAX-2457\",\n  \"address\": \"HSR Layout\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"country\": \"India\",\n  \"postalCode\": \"560102\",\n  \"rating\": 4.8,\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers"]
+            }
+          }
+        },
+        {
+          "name": "Get Suppliers",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers"]
+            }
+          }
+        },
+        {
+          "name": "Create Supplier Contact",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"contactName\": \"Sonal Nair\",\n  \"designation\": \"Account Manager\",\n  \"email\": \"sonal@bluepeak.example\",\n  \"phone\": \"+91-9000000002\",\n  \"mobile\": \"+91-9000000002\",\n  \"isPrimary\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/supplier-contacts",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "supplier-contacts"]
+            }
+          }
+        },
+        {
+          "name": "Create Contract Management",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.contractId) pm.collectionVariables.set('contractId', j.contractId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"contractNumber\": \"CT-2026-001\",\n  \"title\": \"Annual Office Supplies Contract\",\n  \"startDate\": \"2026-08-01\",\n  \"endDate\": \"2027-07-31\",\n  \"contractValue\": 250000.00,\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/contract-managements",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "contract-managements"]
+            }
+          }
+        },
+        {
+          "name": "Get Contracts",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/contract-managements",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "contract-managements"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Products & Cart",
+      "item": [
+        {
+          "name": "Create Product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.productId) pm.collectionVariables.set('productId', j.productId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoryId\": {{categoryId}},\n  \"productName\": \"Wireless Keyboard\",\n  \"sku\": \"WK-001\",\n  \"brand\": \"Logitech\",\n  \"unit\": \"PCS\",\n  \"price\": 2499.00,\n  \"description\": \"Mechanical wireless keyboard for office use\",\n  \"minimumStock\": 10,\n  \"maximumStock\": 200,\n  \"reorderLevel\": 20,\n  \"status\": \"PENDING\",\n  \"verified\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"]
+            }
+          }
+        },
+        {
+          "name": "Get All Products",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"]
+            }
+          }
+        },
+        {
+          "name": "Verify Product (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{productId}}/verify?verified=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "products", "{{productId}}", "verify"],
+              "query": [
+                { "key": "verified", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Or Create Cart",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}/or-create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}", "or-create"]
+            }
+          }
+        },
+        {
+          "name": "Get Cart",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Item To Cart (Body)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 2\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Item To Cart (Param)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}/items/{{productId}}?quantity=1",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}", "items", "{{productId}}"],
+              "query": [
+                { "key": "quantity", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Cart Item Quantity",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}/items/{{productId}}?quantity=3",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}", "items", "{{productId}}"],
+              "query": [
+                { "key": "quantity", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Remove Item From Cart",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/{{userId}}/items/{{productId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "cart", "{{userId}}", "items", "{{productId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Purchase Requisition",
+      "item": [
+        {
+          "name": "Create Purchase Requisition",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.requestId) pm.collectionVariables.set('requisitionId', j.requestId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestNumber\": \"REQ-2026-001\",\n  \"requestedById\": {{userId}},\n  \"departmentId\": {{departmentId}},\n  \"requestDate\": \"2026-08-17\",\n  \"requiredDate\": \"2026-08-25\",\n  \"priority\": \"NORMAL\",\n  \"status\": \"SUBMITTED\",\n  \"remarks\": \"Office equipment requisition\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-requisitions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-requisitions"]
+            }
+          }
+        },
+        {
+          "name": "Get Purchase Requisitions",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-requisitions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-requisitions"]
+            }
+          }
+        },
+        {
+          "name": "Create Requisition Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 5,\n  \"estimatedUnitPrice\": 2499.00,\n  \"remarks\": \"Office keyboard requirement\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-requisition-items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-requisition-items"]
+            }
+          }
+        },
+        {
+          "name": "Get Approval Histories",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/approval-histories",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "approval-histories"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Purchase Order & Payment",
+      "item": [
+        {
+          "name": "Create Purchase Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.poId) pm.collectionVariables.set('purchaseOrderId', j.poId);",
+                  "  if (j.poNumber) pm.collectionVariables.set('poNumber', j.poNumber);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"poNumber\": \"PO-2026-001\",\n  \"supplierId\": {{supplierId}},\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"requestedById\": {{userId}},\n  \"cartId\": 1,\n  \"orderDate\": \"2026-08-17\",\n  \"expectedDeliveryDate\": \"2026-08-25\",\n  \"totalAmount\": 12495.00,\n  \"taxAmount\": 2249.10,\n  \"discount\": 0,\n  \"grandTotal\": 14744.10,\n  \"status\": \"SUBMITTED\",\n  \"items\": [\n    {\n      \"productId\": {{productId}},\n      \"quantity\": 5,\n      \"unitPrice\": 2499.00,\n      \"tax\": 2249.10,\n      \"discount\": 0\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-orders"]
+            }
+          }
+        },
+        {
+          "name": "Get Purchase Orders",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-orders"]
+            }
+          }
+        },
+        {
+          "name": "Update PO Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "purchase-orders", "{{purchaseOrderId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Get Payment Methods",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/payment-gateway/methods",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payment-gateway", "methods"]
+            }
+          }
+        },
+        {
+          "name": "Get Eligible Contracts For PO",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/payment-gateway/purchase-orders/{{purchaseOrderId}}/contracts",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payment-gateway", "purchase-orders", "{{purchaseOrderId}}", "contracts"]
+            }
+          }
+        },
+        {
+          "name": "Initiate Payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.transactionId) pm.collectionVariables.set('transactionId', j.transactionId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"contractId\": {{contractId}},\n  \"initiatedById\": {{userId}},\n  \"paymentMethod\": \"CARD\",\n  \"amount\": 14744.10\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payment-gateway/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payment-gateway", "payments"]
+            }
+          }
+        },
+        {
+          "name": "Confirm OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otp\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payment-gateway/payments/{{transactionId}}/confirm-otp",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payment-gateway", "payments", "{{transactionId}}", "confirm-otp"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoices & Reports",
+      "item": [
+        {
+          "name": "Create Invoice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j.invoiceId) pm.collectionVariables.set('invoiceId', j.invoiceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"invoiceNumber\": \"INV-2026-001\",\n  \"invoiceDate\": \"2026-08-17\",\n  \"subtotal\": 12495.00,\n  \"tax\": 2249.10,\n  \"discount\": 0,\n  \"totalAmount\": 14744.10,\n  \"status\": \"PENDING\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices"]
+            }
+          }
+        },
+        {
+          "name": "Get Invoices",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices"]
+            }
+          }
+        },
+        {
+          "name": "Download Invoice CSV",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{invoiceId}}/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{invoiceId}}", "download"]
+            }
+          }
+        },
+        {
+          "name": "Export CSV",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/exports/products/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "exports", "products", "download"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

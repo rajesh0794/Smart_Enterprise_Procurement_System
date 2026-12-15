@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS budget_reservation (
+    reservation_id BIGSERIAL PRIMARY KEY,
+    budget_id BIGINT NOT NULL REFERENCES budget(budget_id) ON DELETE CASCADE,
+    request_id BIGINT NOT NULL REFERENCES purchase_request(request_id) ON DELETE CASCADE,
+    amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'RESERVED',
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+ALTER TABLE invoice
+    ADD COLUMN IF NOT EXISTS match_status VARCHAR(30) DEFAULT 'PENDING',
+    ADD COLUMN IF NOT EXISTS variance_amount NUMERIC(14, 2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS match_notes VARCHAR(500);

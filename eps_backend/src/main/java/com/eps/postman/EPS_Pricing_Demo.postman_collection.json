@@ -1,0 +1,494 @@
+{
+  "info": {
+    "name": "EPS - Quantity-Based Pricing Demo",
+    "_postman_id": "eps-pricing-demo-0001",
+    "description": "End-to-end demo: setup -> login -> create product -> add to cart (Purchase Requisition Item) at increasing quantities -> convert to Purchase Order Item. Shows the unit price automatically increasing as quantity crosses each tier (1-9 base, 10-49 +5%, 50-99 +10%, 100+ +20%).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "organizationId", "value": "" },
+    { "key": "roleId", "value": "" },
+    { "key": "departmentId", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "categoryId", "value": "" },
+    { "key": "productId", "value": "" },
+    { "key": "supplierId", "value": "" },
+    { "key": "requisitionId", "value": "" },
+    { "key": "purchaseOrderId", "value": "" },
+    { "key": "userEmail", "value": "demo.user@eps.test" },
+    { "key": "userPassword", "value": "Passw0rd!" }
+  ],
+  "item": [
+    {
+      "name": "0. One-time Setup",
+      "item": [
+        {
+          "name": "Create Organization (EPS001)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationName\": \"Demo Enterprises\",\n  \"organizationCode\": \"EPS001\",\n  \"email\": \"org@eps.test\",\n  \"status\": \"ACTIVE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('organizationId', res.organizationId);",
+                  "pm.test('Organization created', () => pm.response.code === 201)"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Role (EMPLOYEE)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/roles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roleName\": \"EMPLOYEE\",\n  \"description\": \"Standard employee\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('roleId', res.roleId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Department",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/departments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": {{organizationId}},\n  \"departmentName\": \"Procurement\",\n  \"departmentCode\": \"PROC\",\n  \"status\": \"ACTIVE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('departmentId', res.departmentId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoryName\": \"Office Supplies\",\n  \"status\": \"ACTIVE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('categoryId', res.categoryId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Supplier",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/suppliers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierName\": \"Acme Supplies\",\n  \"supplierCode\": \"ACME01\",\n  \"email\": \"sales@acme.test\",\n  \"status\": \"ACTIVE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('supplierId', res.supplierId);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Register User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Demo User\",\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\",\n  \"organizationId\": {{organizationId}},\n  \"roleId\": {{roleId}}\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Registered', () => [200,201].includes(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.test('Login successful', () => res.message === 'Login Successful');",
+                  "console.log('Logged in as', res.fullName, res.role);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lookup User Id (by email)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const users = pm.response.json();",
+                  "const me = users.find(u => u.email === pm.collectionVariables.get('userEmail'));",
+                  "pm.test('User found', () => !!me);",
+                  "if (me) pm.collectionVariables.set('userId', me.userId);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Catalog",
+      "item": [
+        {
+          "name": "Create Product (base price 100)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoryId\": {{categoryId}},\n  \"productName\": \"A4 Paper Ream\",\n  \"sku\": \"SKU-A4-001\",\n  \"unit\": \"ream\",\n  \"price\": 100.00,\n  \"status\": \"ACTIVE\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('productId', res.productId);",
+                  "pm.test('Product created with base price 100', () => Number(res.price) === 100);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Add to Cart (Purchase Requisition) - Price Increases With Quantity",
+      "item": [
+        {
+          "name": "Create Cart / Requisition Header",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestNumber\": \"REQ-DEMO-{{$timestamp}}\",\n  \"requestedById\": {{userId}},\n  \"departmentId\": {{departmentId}},\n  \"priority\": \"NORMAL\",\n  \"status\": \"PENDING_APPROVAL\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('requisitionId', res.requestId);",
+                  "pm.test('Requisition (cart) created', () => pm.response.code === 201);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add to Cart - Qty 5 (expect base price, no increase)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisition-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 5,\n  \"remarks\": \"Small order - should stay at base price 100.00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Qty 5 -> estimatedPrice:', res.estimatedPrice);",
+                  "pm.test('Qty 5 stays at base price (100.00)', () => Number(res.estimatedPrice) === 100.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add to Cart - Qty 20 (expect +5%)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisition-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 20,\n  \"remarks\": \"Medium order - expect +5% => 105.00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Qty 20 -> estimatedPrice:', res.estimatedPrice);",
+                  "pm.test('Qty 20 gets +5% (105.00)', () => Number(res.estimatedPrice) === 105.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add to Cart - Qty 60 (expect +10%)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisition-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 60,\n  \"remarks\": \"Bulk order - expect +10% => 110.00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Qty 60 -> estimatedPrice:', res.estimatedPrice);",
+                  "pm.test('Qty 60 gets +10% (110.00)', () => Number(res.estimatedPrice) === 110.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add to Cart - Qty 150 (expect +20%)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisition-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 150,\n  \"remarks\": \"Large bulk order - expect +20% => 120.00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Qty 150 -> estimatedPrice:', res.estimatedPrice);",
+                  "pm.test('Qty 150 gets +20% (120.00)', () => Number(res.estimatedPrice) === 120.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Try to Cheat - Client Sends Fake Low Price (should be ignored)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-requisition-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"productId\": {{productId}},\n  \"quantity\": 150,\n  \"estimatedPrice\": 1.00,\n  \"remarks\": \"Client tries to submit price=1.00 at qty 150 - server should override to 120.00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Client sent 1.00, server returned:', res.estimatedPrice);",
+                  "pm.test('Server ignores client price and recalculates (120.00)', () => Number(res.estimatedPrice) === 120.00);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Convert Cart to Purchase Order",
+      "item": [
+        {
+          "name": "Create Purchase Order Header",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"poNumber\": \"PO-DEMO-{{$timestamp}}\",\n  \"supplierId\": {{supplierId}},\n  \"purchaseRequisitionId\": {{requisitionId}},\n  \"status\": \"CREATED\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('purchaseOrderId', res.poId);",
+                  "pm.test('Purchase Order created', () => pm.response.code === 201);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Order Item - Qty 60 (expect unitPrice 110.00, subtotal 6600.00)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-order-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"productId\": {{productId}},\n  \"quantity\": 60\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Order qty 60 -> unitPrice:', res.unitPrice, 'subtotal:', res.subtotal);",
+                  "pm.test('unitPrice includes +10% surcharge (110.00)', () => Number(res.unitPrice) === 110.00);",
+                  "pm.test('subtotal = unitPrice * qty (6600.00)', () => Number(res.subtotal) === 6600.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Order Item #2 - Qty 150 (expect unitPrice 120.00, subtotal 18000.00)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/purchase-order-items",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"productId\": {{productId}},\n  \"quantity\": 150\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('Order qty 150 -> unitPrice:', res.unitPrice, 'subtotal:', res.subtotal);",
+                  "pm.test('unitPrice includes +20% surcharge (120.00)', () => Number(res.unitPrice) === 120.00);",
+                  "pm.test('subtotal = unitPrice * qty (18000.00)', () => Number(res.subtotal) === 18000.00);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Purchase Order - See Combined Total (expect grandTotal 24600.00)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "console.log('PO totalAmount:', res.totalAmount, '| grandTotal:', res.grandTotal);",
+                  "console.log('This is item1 subtotal (6600.00) + item2 subtotal (18000.00) = 24600.00');",
+                  "pm.test('totalAmount = sum of both line subtotals (24600.00)', () => Number(res.totalAmount) === 24600.00);",
+                  "pm.test('grandTotal matches totalAmount (24600.00)', () => Number(res.grandTotal) === 24600.00);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "info": {
+    "name": "EPS - Product to Payment, Invoice and CSV",
+    "description": "Run folders in order. Uses sandbox payment OTP 123456.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "userId", "value": "20" },
+    { "key": "supplierId", "value": "3" },
+    { "key": "categoryId", "value": "1" },
+    { "key": "productId", "value": "7" },
+    { "key": "quantity", "value": "2" },
+    { "key": "cartId", "value": "" },
+    { "key": "purchaseOrderId", "value": "" },
+    { "key": "paymentAmount", "value": "" },
+    { "key": "contractId", "value": "" },
+    { "key": "transactionId", "value": "" },
+    { "key": "invoiceId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Validate product, user and supplier",
+      "item": [
+        {
+          "name": "Create product (optional)",
+          "event": [
+            { "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('sku', 'POSTMAN-' + Date.now());"] } },
+            { "listen": "test", "script": { "exec": ["pm.test('Product was created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('productId', pm.response.json().productId);"] } }
+          ],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"categoryId\": {{categoryId}},\n  \"productName\": \"Postman Demo Product\",\n  \"sku\": \"{{sku}}\",\n  \"unit\": \"each\",\n  \"price\": 100.00,\n  \"status\": \"ACTIVE\"\n}" }, "url": "{{baseUrl}}/api/products" }
+        },
+        {
+          "name": "Get product",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/products/{{productId}}" }
+        },
+        {
+          "name": "Check user status",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('User is active', function () { pm.expect(pm.response.json().status).to.eql('ACTIVE'); });"] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/users/{{userId}}/status" }
+        },
+        {
+          "name": "Get supplier",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/suppliers/{{supplierId}}" }
+        }
+      ]
+    },
+    {
+      "name": "2. Cart and purchase order",
+      "item": [
+        {
+          "name": "Get or create cart",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Cart is available', function () { pm.response.to.have.status(200); });", "pm.collectionVariables.set('cartId', pm.response.json().cartId);"] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/cart/{{userId}}/or-create" }
+        },
+        {
+          "name": "Add product to cart",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Product was added', function () { pm.response.to.have.status(201); });"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": {{quantity}}\n}" },
+            "url": "{{baseUrl}}/api/cart/{{userId}}"
+          }
+        },
+        {
+          "name": "Create purchase order",
+          "event": [
+            { "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('poNumber', 'PO-POSTMAN-' + Date.now());"] } },
+            { "listen": "test", "script": { "exec": ["pm.test('Purchase order was created', function () { pm.response.to.have.status(201); });", "var po = pm.response.json();", "pm.collectionVariables.set('purchaseOrderId', po.poId);", "pm.collectionVariables.set('paymentAmount', po.grandTotal);"] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"poNumber\": \"{{poNumber}}\",\n  \"supplierId\": {{supplierId}},\n  \"requestedById\": {{userId}},\n  \"cartId\": {{cartId}},\n  \"orderDate\": \"2026-08-13\",\n  \"expectedDeliveryDate\": \"2026-08-27\",\n  \"status\": \"DRAFT\",\n  \"items\": [\n    { \"productId\": {{productId}}, \"quantity\": {{quantity}}, \"unitPrice\": 100.00 }\n  ]\n}" },
+            "url": "{{baseUrl}}/api/purchase-orders"
+          }
+        },
+        {
+          "name": "Submit purchase order",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"SUBMITTED\" }" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status" }
+        },
+        {
+          "name": "Approve purchase order",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"status\": \"APPROVED\" }" }, "url": "{{baseUrl}}/api/purchase-orders/{{purchaseOrderId}}/status" }
+        }
+      ]
+    },
+    {
+      "name": "3. Contract and payment",
+      "item": [
+        {
+          "name": "Create active supplier contract",
+          "event": [
+            { "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('contractNumber', 'CON-POSTMAN-' + Date.now());"] } },
+            { "listen": "test", "script": { "exec": ["pm.test('Contract was created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('contractId', pm.response.json().contractId);"] } }
+          ],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"contractNumber\": \"{{contractNumber}}\",\n  \"title\": \"Postman demo contract\",\n  \"startDate\": \"2026-01-01\",\n  \"endDate\": \"2026-12-31\",\n  \"contractValue\": 100000.00,\n  \"status\": \"ACTIVE\"\n}" }, "url": "{{baseUrl}}/api/contract-managements" }
+        },
+        {
+          "name": "Start UPI payment",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Payment OTP created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('transactionId', pm.response.json().transactionId);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"contractId\": {{contractId}},\n  \"initiatedById\": {{userId}},\n  \"paymentMethod\": \"UPI\",\n  \"amount\": {{paymentAmount}}\n}" }, "url": "{{baseUrl}}/api/payment-gateway/payments" }
+        },
+        {
+          "name": "Confirm sandbox OTP",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Payment completed', function () { pm.expect(pm.response.json().status).to.eql('SUCCESS'); });"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"otp\": \"123456\" }" }, "url": "{{baseUrl}}/api/payment-gateway/payments/{{transactionId}}/confirm-otp" }
+        }
+      ]
+    },
+    {
+      "name": "4. Invoice and CSV download",
+      "item": [
+        {
+          "name": "Create invoice",
+          "event": [
+            { "listen": "prerequest", "script": { "exec": ["pm.collectionVariables.set('invoiceNumber', 'INV-POSTMAN-' + Date.now());"] } },
+            { "listen": "test", "script": { "exec": ["pm.test('Invoice was created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('invoiceId', pm.response.json().invoiceId);"] } }
+          ],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"purchaseOrderId\": {{purchaseOrderId}},\n  \"invoiceNumber\": \"{{invoiceNumber}}\",\n  \"invoiceDate\": \"2026-08-13\",\n  \"subtotal\": {{paymentAmount}},\n  \"tax\": 0.00,\n  \"discount\": 0.00,\n  \"totalAmount\": {{paymentAmount}},\n  \"status\": \"PAID\"\n}" }, "url": "{{baseUrl}}/api/invoices" }
+        },
+        {
+          "name": "Get created invoice",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/invoices/{{invoiceId}}" }
+        },
+        {
+          "name": "Download invoices CSV",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/exports/invoices/download" }
+        }
+      ]
+    }
+  ]
+}

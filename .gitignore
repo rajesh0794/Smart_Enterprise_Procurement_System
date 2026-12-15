@@ -1,0 +1,22 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+!eps_frontend/.env.example
+!eps_frontend/.env.development
+
+# Dependencies & Build Outputs
+eps_frontend/node_modules/
+eps_frontend/dist/
+eps_frontend/.vercel/
+eps_backend/target/
+*.jar
+*.war
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+*.log
+.DS_Store
+Thumbs.db
