@@ -40,6 +40,21 @@ public class GoodsReceiptNote {
     @Builder.Default
     private String status = "RECEIVED";
 
+    @Column(name = "ordered_quantity")
+    @Builder.Default
+    private Integer orderedQuantity = 0;
+
+    @Column(name = "received_quantity")
+    @Builder.Default
+    private Integer receivedQuantity = 0;
+
+    @Column(name = "damaged_quantity")
+    @Builder.Default
+    private Integer damagedQuantity = 0;
+
+    @Column(name = "photo_key", length = 255)
+    private String photoKey;
+
     @PrePersist
     protected void onCreate() {
         if (this.receivedDate == null) this.receivedDate = LocalDate.now();

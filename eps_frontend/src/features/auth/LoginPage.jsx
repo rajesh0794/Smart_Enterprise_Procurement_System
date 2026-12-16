@@ -6,10 +6,10 @@ import {
   LockKeyhole,
   Mail,
   ShieldCheck,
-  Sparkles,
   User,
 } from 'lucide-react'
-import { loginUser, registerUser } from '../../services/authApi'
+import { changePassword, loginUser, registerUser } from '../../services/authApi'
+import { FINANCE_DEMO_ACCOUNTS, SUPPLIER_DEMO_ACCOUNTS } from '../../config/demoAccounts'
 import { normalizeRole } from '../../config/roles'
 import logoSvg from '../../assets/logo.svg'
 
@@ -24,9 +24,9 @@ const enterpriseRoles = [
     title: 'Sign in to Procure Flow',
     subtitle: 'Browse catalog, raise purchase requisitions & track live approvals.',
     emailLabel: 'Employee Email',
-    placeholder: 'rajesh.kumar@abctech.com',
-    demoName: 'Rajesh Kumar',
-    demoEmail: 'rajesh.kumar@abctech.com',
+    placeholder: 'ravi.k@company.com',
+    demoName: 'Ravi Kumar',
+    demoEmail: 'ravi.k@company.com',
     demoPassword: 'password123',
   },
   {
@@ -37,35 +37,35 @@ const enterpriseRoles = [
     title: 'Sign in as Manager',
     subtitle: 'Review department requests and execute Level 1 approvals.',
     emailLabel: 'Manager Email',
-    placeholder: 'anitha.reddy@abctech.com',
-    demoName: 'Anitha Reddy',
-    demoEmail: 'anitha.reddy@abctech.com',
+    placeholder: 'anita.r@company.com',
+    demoName: 'Anita Rao',
+    demoEmail: 'anita.r@company.com',
     demoPassword: 'password123',
   },
   {
     key: 'FINANCE',
-    label: 'Finance - Level 2 & 3-Way Match',
+    label: 'Finance - Level 2, 3-Way Match & Payouts',
     shortLabel: 'Finance',
     portal: 'employee',
     title: 'Sign in as Finance',
-    subtitle: 'Reserve department budgets, verify ±2% three-way match & payables.',
+    subtitle: 'Reserve department budgets, verify ±2% three-way match & dual-control payouts.',
     emailLabel: 'Finance Email',
-    placeholder: 'rahul.verma@abctech.com',
-    demoName: 'Rahul Verma',
-    demoEmail: 'rahul.verma@abctech.com',
+    placeholder: 'meera.f@company.com',
+    demoName: 'Meera Nair',
+    demoEmail: 'meera.f@company.com',
     demoPassword: 'password123',
   },
   {
     key: 'PROCUREMENT_HEAD',
-    label: 'Procurement Head - Level 3 Final',
+    label: 'Procurement Head - Level 3 & PO Issuance',
     shortLabel: 'Procurement Head',
     portal: 'employee',
     title: 'Sign in as Procurement Head',
-    subtitle: 'Exclusive Level 3 final sign-off, contracts & high-value orders.',
+    subtitle: 'Compare vendor quotes, verify >₹5L second quotations & convert PRs to POs.',
     emailLabel: 'Procurement Head Email',
-    placeholder: 'head@abctech.com',
-    demoName: 'Meera Iyer',
-    demoEmail: 'head@abctech.com',
+    placeholder: 'head@company.com',
+    demoName: 'Vikram Iyer',
+    demoEmail: 'head@company.com',
     demoPassword: 'password123',
   },
   {
@@ -74,11 +74,11 @@ const enterpriseRoles = [
     shortLabel: 'Warehouse',
     portal: 'employee',
     title: 'Sign in as Warehouse',
-    subtitle: 'Confirm incoming deliveries via QR Goods Receipt (GRN) & inventory.',
+    subtitle: 'Log full or partial Goods Receipt Notes (GRN) & monitor safety stock.',
     emailLabel: 'Warehouse Email',
-    placeholder: 'warehouse@abctech.com',
-    demoName: 'Vikram Rao',
-    demoEmail: 'warehouse@abctech.com',
+    placeholder: 'warehouse@company.com',
+    demoName: 'Arjun Patil',
+    demoEmail: 'warehouse@company.com',
     demoPassword: 'password123',
   },
   {
@@ -87,25 +87,25 @@ const enterpriseRoles = [
     shortLabel: 'Auditor',
     portal: 'employee',
     title: 'Sign in as Auditor',
-    subtitle: 'Inspect audit logs, transactional outbox events & CSV exports.',
+    subtitle: 'Read-only compliance metrics, approval trails, 3-way match overrides & CSV exports.',
     emailLabel: 'Auditor Email',
-    placeholder: 'auditor@abctech.com',
-    demoName: 'Arjun Menon',
-    demoEmail: 'auditor@abctech.com',
+    placeholder: 'auditor@company.com',
+    demoName: 'Priya Menon',
+    demoEmail: 'auditor@company.com',
     demoPassword: 'password123',
   },
   {
     key: 'ADMIN',
-    label: 'Admin - System Control',
+    label: 'Admin - Users, Config & System Health',
     shortLabel: 'Admin',
     portal: 'admin',
     title: 'Sign in as Admin',
-    subtitle: 'Catalog verification, vendor management, payouts & analytics.',
+    subtitle: 'Manage user accounts, lockouts, thresholds, master data & outbox health.',
     emailLabel: 'Admin Email',
-    placeholder: 'techcraftx09@gmail.com',
-    demoName: 'Techcraft Admin',
-    demoEmail: 'techcraftx09@gmail.com',
-    demoPassword: 'password',
+    placeholder: 'admin@company.com',
+    demoName: 'Siddharth Sharma',
+    demoEmail: 'admin@company.com',
+    demoPassword: 'password123',
   },
   {
     key: 'SUPPLIER',
@@ -113,7 +113,7 @@ const enterpriseRoles = [
     shortLabel: 'Supplier',
     portal: 'supplier',
     title: 'Sign in as Supplier',
-    subtitle: 'Accept purchase orders, update dispatch tracking & settlements.',
+    subtitle: 'Respond to POs, update shipment tracking & upload invoices.',
     emailLabel: 'Supplier Email',
     placeholder: 'sales@dell.co.in',
     demoName: 'Dell India Pvt Ltd',
@@ -122,24 +122,18 @@ const enterpriseRoles = [
   },
 ]
 
-const supplierQuickAccounts = [
-  { label: 'Dell India Pvt Ltd (Laptops)', fullName: 'Dell India Pvt Ltd', email: 'sales@dell.co.in' },
-  { label: 'Microsoft India (Software)', fullName: 'Microsoft India', email: 'sales@microsoft.eps' },
-  { label: 'Adobe India (Design)', fullName: 'Adobe India', email: 'sales@adobe.eps' },
-  { label: 'Atlassian India (Dev)', fullName: 'Atlassian India', email: 'sales@atlassian.eps' },
-  { label: 'Zoho Corporation (Business)', fullName: 'Zoho Corporation', email: 'sales@zoho.eps' },
-  { label: 'Slack Technologies (Collab)', fullName: 'Slack Technologies', email: 'sales@slack.eps' },
-]
-
 function LoginPage({ onLogin }) {
   const [selectedRoleKey, setSelectedRoleKey] = useState('EMPLOYEE')
-  const [selectedSupplierEmail, setSelectedSupplierEmail] = useState(supplierQuickAccounts[0].email)
+  const [selectedSupplierEmail, setSelectedSupplierEmail] = useState(SUPPLIER_DEMO_ACCOUNTS[0].email)
+  const [selectedFinanceEmail, setSelectedFinanceEmail] = useState(FINANCE_DEMO_ACCOUNTS[0].email)
   const [form, setForm] = useState({ fullName: '', email: '', password: '' })
   const [isRegistering, setIsRegistering] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [isSuccess, setIsSuccess] = useState(false)
+  const [pendingSession, setPendingSession] = useState(null)
+  const [newPassword, setNewPassword] = useState('')
 
   const activeRole = enterpriseRoles.find((r) => r.key === selectedRoleKey) || enterpriseRoles[0]
 
@@ -162,32 +156,29 @@ function LoginPage({ onLogin }) {
         email: nextRole.demoEmail,
         password: nextRole.demoPassword,
       })
-      if (nextRole.key === 'SUPPLIER') {
-        setSelectedSupplierEmail(nextRole.demoEmail)
-      }
+      if (nextRole.key === 'SUPPLIER') setSelectedSupplierEmail(nextRole.demoEmail)
+      if (nextRole.key === 'FINANCE') setSelectedFinanceEmail(nextRole.demoEmail)
     } else {
       setForm({ fullName: '', email: '', password: '' })
     }
-  }
-
-  const fillActiveDemoCredentials = () => {
-    if (!isDemoMode) return
-    setIsRegistering(false)
-    setForm({
-      fullName: activeRole.demoName,
-      email: activeRole.demoEmail,
-      password: activeRole.demoPassword,
-    })
-    setError('')
-    setIsSuccess(false)
   }
 
   const handleSupplierPresetChange = (event) => {
     const email = event.target.value
     setSelectedSupplierEmail(email)
     if (!isDemoMode) return
-    const sup = supplierQuickAccounts.find((s) => s.email === email) || supplierQuickAccounts[0]
+    const sup = SUPPLIER_DEMO_ACCOUNTS.find((s) => s.email === email) || SUPPLIER_DEMO_ACCOUNTS[0]
     setForm({ fullName: sup.fullName, email: sup.email, password: 'supplier123' })
+    setError('')
+    setIsSuccess(false)
+  }
+
+  const handleFinancePresetChange = (event) => {
+    const email = event.target.value
+    setSelectedFinanceEmail(email)
+    if (!isDemoMode) return
+    const fin = FINANCE_DEMO_ACCOUNTS.find((f) => f.email === email) || FINANCE_DEMO_ACCOUNTS[0]
+    setForm({ fullName: fin.fullName, email: fin.email, password: 'password123' })
     setError('')
     setIsSuccess(false)
   }
@@ -198,6 +189,26 @@ function LoginPage({ onLogin }) {
     setShowPassword(false)
     setError('')
     setIsSuccess(false)
+  }
+
+  const handleForcePasswordSubmit = async (e) => {
+    e.preventDefault()
+    if (!newPassword || newPassword.trim().length < 6) {
+      setError('New password must be at least 6 characters.')
+      return
+    }
+    setIsSubmitting(true)
+    setError('')
+    try {
+      await changePassword(form.password, newPassword.trim(), pendingSession.accessToken)
+      const finalized = { ...pendingSession, mustChangePassword: false }
+      setPendingSession(null)
+      onLogin(finalized)
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to update password.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handleSubmit = async (event) => {
@@ -240,15 +251,20 @@ function LoginPage({ onLogin }) {
         const user = await loginUser(payload, activeRole.portal)
         const parsedUserId = Number(user.id)
         const normalizedRole = normalizeRole(user.role || activeRole.key)
-        onLogin({
+        const sessionObj = {
           ...user,
           role: normalizedRole,
           accessToken: user.accessToken || user.token,
           refreshToken: user.refreshToken || '',
           token: user.accessToken || user.token,
           fullName: user.fullName || activeRole.demoName,
-          userId: Number.isFinite(parsedUserId) && parsedUserId > 0 ? parsedUserId : (activeRole.key === 'ADMIN' ? 5 : activeRole.key === 'SUPPLIER' ? 1 : 7),
-        })
+          userId: Number.isFinite(parsedUserId) && parsedUserId > 0 ? parsedUserId : 1,
+        }
+        if (user.mustChangePassword) {
+          setPendingSession(sessionObj)
+        } else {
+          onLogin(sessionObj)
+        }
       }
     } catch (requestError) {
       setError(
@@ -261,6 +277,45 @@ function LoginPage({ onLogin }) {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  if (pendingSession) {
+    return (
+      <main className="login-page">
+        <div className="login-shell">
+          <section className="login-card">
+            <div className="login-logo-header">
+              <img src={logoSvg} alt="Procure Flow Enterprise Platform" className="login-brand-svg" />
+            </div>
+            <div className="login-card-heading">
+              <h1>Set New Password</h1>
+              <p>An administrator reset your password. Please set a new password to continue as <strong>{pendingSession.fullName}</strong>.</p>
+            </div>
+            <form className="login-form" onSubmit={handleForcePasswordSubmit}>
+              <div className="login-field">
+                <label htmlFor="newPassword">New Password (min 6 chars)</label>
+                <div className="input-wrap">
+                  <LockKeyhole size={17} />
+                  <input
+                    id="newPassword"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    minLength={6}
+                    required
+                  />
+                </div>
+              </div>
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button className="submit-button" type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Updating...' : 'Save Password & Continue'} <ArrowRight size={17} />
+              </button>
+            </form>
+          </section>
+        </div>
+      </main>
+    )
   }
 
   return (
@@ -287,7 +342,6 @@ function LoginPage({ onLogin }) {
               <div className="login-field">
                 <div className="password-label">
                   <label htmlFor="enterprise-role">Select Role</label>
-
                 </div>
                 <select
                   id="enterprise-role"
@@ -302,6 +356,22 @@ function LoginPage({ onLogin }) {
                   ))}
                 </select>
 
+                {isDemoMode && selectedRoleKey === 'FINANCE' && (
+                  <select
+                    className="form-select role-select-input"
+                    style={{ marginTop: '8px' }}
+                    aria-label="Choose demo finance account"
+                    value={selectedFinanceEmail}
+                    onChange={handleFinancePresetChange}
+                  >
+                    {FINANCE_DEMO_ACCOUNTS.map((fin) => (
+                      <option key={fin.email} value={fin.email}>
+                        {fin.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 {isDemoMode && selectedRoleKey === 'SUPPLIER' && (
                   <select
                     className="form-select role-select-input"
@@ -310,7 +380,7 @@ function LoginPage({ onLogin }) {
                     value={selectedSupplierEmail}
                     onChange={handleSupplierPresetChange}
                   >
-                    {supplierQuickAccounts.map((sup) => (
+                    {SUPPLIER_DEMO_ACCOUNTS.map((sup) => (
                       <option key={sup.email} value={sup.email}>
                         {sup.label}
                       </option>
@@ -329,7 +399,7 @@ function LoginPage({ onLogin }) {
                     id="fullName"
                     name="fullName"
                     type="text"
-                    placeholder="Rajesh Kumar"
+                    placeholder="Ravi Kumar"
                     value={form.fullName}
                     onChange={updateField}
                     autoComplete="name"

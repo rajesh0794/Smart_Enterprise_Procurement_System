@@ -9,4 +9,5 @@ public interface PaymentGatewayService {
     List<String> supportedMethods();
     GatewayPaymentResponse initiate(GatewayPaymentRequest request);
     GatewayPaymentResponse confirm(Long transactionId, OtpConfirmationRequest request);
+    List<GatewayPaymentResponse> listTransactions();
 }

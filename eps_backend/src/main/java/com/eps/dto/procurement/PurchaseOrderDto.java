@@ -17,7 +17,9 @@ public class PurchaseOrderDto {
     private Long poId;
     private String poNumber;
     private Long supplierId;
+    private String supplierName;
     private Long purchaseRequisitionId;
+    private String requestNumber;
     private Long requestedById;
     private Long cartId;
     private LocalDate orderDate;
@@ -28,6 +30,10 @@ public class PurchaseOrderDto {
     private BigDecimal discount;
     private BigDecimal grandTotal;
     private String status;
+    private String paymentTerms;
+    private String supplierResponseStatus;
+    private LocalDate proposedDeliveryDate;
+    private String supplierResponseNote;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<PurchaseOrderItemDto> items;

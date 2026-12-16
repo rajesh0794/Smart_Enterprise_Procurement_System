@@ -77,9 +77,11 @@ public class SupplierServiceImpl implements SupplierService {
         entity.setCountry(dto.getCountry());
         entity.setPostalCode(dto.getPostalCode());
         entity.setRating(dto.getRating());
-        entity.setStatus(dto.getStatus());
-        entity.setCreatedAt(dto.getCreatedAt());
-        entity.setUpdatedAt(dto.getUpdatedAt());
+        if (dto.getStatus() != null) entity.setStatus(dto.getStatus());
+        if (dto.getBlacklisted() != null) entity.setBlacklisted(dto.getBlacklisted());
+        if (dto.getBlacklistReason() != null) entity.setBlacklistReason(dto.getBlacklistReason());
+        if (dto.getOnTimeDeliveryPct() != null) entity.setOnTimeDeliveryPct(dto.getOnTimeDeliveryPct());
+        if (dto.getRejectionRatePct() != null) entity.setRejectionRatePct(dto.getRejectionRatePct());
     }
 
     private SupplierDto toDto(Supplier entity) {
@@ -98,6 +100,10 @@ public class SupplierServiceImpl implements SupplierService {
         dto.setPostalCode(entity.getPostalCode());
         dto.setRating(entity.getRating());
         dto.setStatus(entity.getStatus());
+        dto.setBlacklisted(entity.getBlacklisted());
+        dto.setBlacklistReason(entity.getBlacklistReason());
+        dto.setOnTimeDeliveryPct(entity.getOnTimeDeliveryPct());
+        dto.setRejectionRatePct(entity.getRejectionRatePct());
         dto.setCreatedAt(entity.getCreatedAt());
         dto.setUpdatedAt(entity.getUpdatedAt());
         return dto;

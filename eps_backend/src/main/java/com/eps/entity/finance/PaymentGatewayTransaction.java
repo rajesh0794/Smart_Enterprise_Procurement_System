@@ -29,6 +29,10 @@ public class PaymentGatewayTransaction {
     @JoinColumn(name = "initiated_by", nullable = false)
     private User initiatedBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "confirmed_by")
+    private User confirmedBy;
+
     @Column(name = "payment_method", nullable = false, length = 30)
     private String paymentMethod;
     @Column(nullable = false, precision = 14, scale = 2)

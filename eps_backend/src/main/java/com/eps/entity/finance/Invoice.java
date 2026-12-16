@@ -71,6 +71,33 @@ public class Invoice {
     @Builder.Default
     private BigDecimal tolerancePct = BigDecimal.valueOf(2.00);
 
+    @Column(name = "pdf_file_key", length = 255)
+    private String pdfFileKey;
+
+    @Column(name = "pdf_file_name", length = 255)
+    private String pdfFileName;
+
+    @Column(name = "override_reason", length = 500)
+    private String overrideReason;
+
+    @Column(name = "overridden_by")
+    private Long overriddenBy;
+
+    @Column(name = "overridden_at")
+    private LocalDateTime overriddenAt;
+
+    @Column(name = "dispute_reason", length = 500)
+    private String disputeReason;
+
+    @Column(name = "qty_ordered")
+    private Integer qtyOrdered;
+
+    @Column(name = "qty_received")
+    private Integer qtyReceived;
+
+    @Column(name = "qty_invoiced")
+    private Integer qtyInvoiced;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

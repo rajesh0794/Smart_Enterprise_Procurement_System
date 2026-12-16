@@ -67,6 +67,32 @@ public class PurchaseRequisition {
     @Column(name = "sla_due_at")
     private LocalDateTime slaDueAt;
 
+    @Column(name = "cost_center", length = 50)
+    private String costCenter;
+
+    @Column(name = "tax_amount", precision = 14, scale = 2)
+    @Builder.Default
+    private java.math.BigDecimal taxAmount = java.math.BigDecimal.ZERO;
+
+    @Column(name = "total_amount", precision = 14, scale = 2)
+    @Builder.Default
+    private java.math.BigDecimal totalAmount = java.math.BigDecimal.ZERO;
+
+    @Column(name = "quotation_file_key", length = 255)
+    private String quotationFileKey;
+
+    @Column(name = "quotation_file_name", length = 255)
+    private String quotationFileName;
+
+    @Column(name = "second_quotation_key", length = 255)
+    private String secondQuotationKey;
+
+    @Column(name = "second_quotation_name", length = 255)
+    private String secondQuotationName;
+
+    @Column(name = "changes_requested_note", length = 1000)
+    private String changesRequestedNote;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

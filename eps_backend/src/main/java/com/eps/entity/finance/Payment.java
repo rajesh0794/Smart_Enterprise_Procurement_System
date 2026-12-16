@@ -1,5 +1,6 @@
 package com.eps.entity.finance;
 
+import com.eps.entity.organization.User;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
@@ -41,6 +42,14 @@ public class Payment {
 
     @Column(length = 255)
     private String remarks;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "initiated_by")
+    private User initiatedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "confirmed_by")
+    private User confirmedBy;
 
     @PrePersist
     protected void onCreate() {

@@ -1,50 +1,57 @@
 export const DEMO_ACCOUNTS = {
   EMPLOYEE: {
-    fullName: 'Aarav Mehta',
-    email: 'employee@abctech.com',
+    fullName: 'Ravi Kumar',
+    email: 'ravi.k@company.com',
     password: 'password123',
   },
   MANAGER: {
-    fullName: 'Priya Nair',
-    email: 'manager@abctech.com',
+    fullName: 'Anita Rao',
+    email: 'anita.r@company.com',
     password: 'password123',
   },
   FINANCE: {
-    fullName: 'Rahul Verma',
-    email: 'finance@abctech.com',
+    fullName: 'Meera Nair',
+    email: 'meera.f@company.com',
     password: 'password123',
   },
   PROCUREMENT_HEAD: {
-    fullName: 'Vikram Rao',
-    email: 'head@abctech.com',
+    fullName: 'Vikram Iyer',
+    email: 'head@company.com',
     password: 'password123',
   },
   WAREHOUSE: {
-    fullName: 'Kiran Das',
-    email: 'warehouse@abctech.com',
+    fullName: 'Arjun Patil',
+    email: 'warehouse@company.com',
     password: 'password123',
   },
   AUDITOR: {
-    fullName: 'Meera Iyer',
-    email: 'auditor@abctech.com',
+    fullName: 'Priya Menon',
+    email: 'auditor@company.com',
     password: 'password123',
   },
   ADMIN: {
-    fullName: 'Procurement Admin',
-    email: 'techcraftx09@gmail.com',
+    fullName: 'Siddharth Sharma',
+    email: 'admin@company.com',
     password: 'password123',
   },
   SUPPLIER: {
-    fullName: 'TechWorld India',
-    email: 'sales@techworld.eps',
+    fullName: 'Dell India Pvt Ltd',
+    email: 'sales@dell.co.in',
     password: 'supplier123',
   },
 }
 
-export const SUPPLIER_DEMO_ACCOUNTS = [
-  { label: 'TechWorld India (IT)', fullName: 'TechWorld India', email: 'sales@techworld.eps' },
-  { label: 'Atlassian India (Dev)', fullName: 'Atlassian India', email: 'sales@atlassian.eps' },
-  { label: 'Zoho Corporation (Business)', fullName: 'Zoho Corporation', email: 'sales@zoho.eps' },
-  { label: 'Slack Technologies (Collab)', fullName: 'Slack Technologies', email: 'sales@slack.eps' },
+export const FINANCE_DEMO_ACCOUNTS = [
+  { label: 'Meera Nair (L2 & Payout Initiator)', fullName: 'Meera Nair', email: 'meera.f@company.com' },
+  { label: 'Kiran Deshmukh (Dual-Control Confirmer)', fullName: 'Kiran Deshmukh', email: 'kiran.f@company.com' },
+  { label: 'Suresh Menon (Locked Account Demo)', fullName: 'Suresh Menon', email: 'suresh.m@company.com' },
 ]
 
+export const SUPPLIER_DEMO_ACCOUNTS = [
+  { label: 'Dell India Pvt Ltd (Partner A)', fullName: 'Dell India Pvt Ltd', email: 'sales@dell.co.in' },
+  { label: 'Ingram Micro India (Vendor B)', fullName: 'Ingram Micro India', email: 'sales@ingram.eps' },
+  { label: 'Microsoft India (Software)', fullName: 'Microsoft India', email: 'sales@microsoft.eps' },
+  { label: 'Adobe India (Design)', fullName: 'Adobe India', email: 'sales@adobe.eps' },
+  { label: 'Atlassian India (Dev)', fullName: 'Atlassian India', email: 'sales@atlassian.eps' },
+  { label: 'Zoho Corporation (Business)', fullName: 'Zoho Corporation', email: 'sales@zoho.eps' },
+]

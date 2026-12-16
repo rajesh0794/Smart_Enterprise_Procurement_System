@@ -22,6 +22,10 @@ public class SseNotificationHub {
         return emitter;
     }
 
+    public int activeConnectionCount() {
+        return emitters.size();
+    }
+
     public void broadcast(String eventName, Map<String, Object> data) {
         for (SseEmitter emitter : emitters) {
             try {

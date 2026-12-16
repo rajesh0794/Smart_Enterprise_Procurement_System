@@ -14,6 +14,8 @@ public class PurchaseRequisitionItemDto {
     private Long itemId;
     private Long purchaseRequisitionId;
     private Long productId;
+    private String productName;
+    private String sku;
     private Integer quantity;
     private BigDecimal estimatedPrice;
     private String remarks;

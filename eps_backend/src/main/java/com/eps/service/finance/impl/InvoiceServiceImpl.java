@@ -52,6 +52,14 @@ public class InvoiceServiceImpl implements InvoiceService {
     @Override
     @Transactional(readOnly = true)
     public List<InvoiceDto> getAll() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof com.eps.security.EpsPrincipal principal
+                && "SUPPLIER".equalsIgnoreCase(principal.role()) && principal.userId() != null) {
+            return repository.findAll().stream()
+                    .filter(i -> i.getSupplier() != null && java.util.Objects.equals(i.getSupplier().getSupplierId(), principal.userId()))
+                    .map(this::toDto)
+                    .collect(Collectors.toList());
+        }
         return repository.findAll().stream().map(this::toDto).collect(Collectors.toList());
     }
 
@@ -112,15 +120,22 @@ public class InvoiceServiceImpl implements InvoiceService {
         entity.setTax(dto.getTax());
         entity.setDiscount(dto.getDiscount());
         entity.setTotalAmount(dto.getTotalAmount());
-        entity.setStatus(dto.getStatus());
-        entity.setCreatedAt(dto.getCreatedAt());
+        if (dto.getStatus() != null) entity.setStatus(dto.getStatus());
+        if (dto.getPdfFileKey() != null) entity.setPdfFileKey(dto.getPdfFileKey());
+        if (dto.getPdfFileName() != null) entity.setPdfFileName(dto.getPdfFileName());
+        if (dto.getQtyInvoiced() != null) entity.setQtyInvoiced(dto.getQtyInvoiced());
+        if (dto.getQtyOrdered() != null) entity.setQtyOrdered(dto.getQtyOrdered());
+        if (dto.getQtyReceived() != null) entity.setQtyReceived(dto.getQtyReceived());
+        if (dto.getMatchStatus() != null) entity.setMatchStatus(dto.getMatchStatus());
     }
 
     private InvoiceDto toDto(Invoice entity) {
         InvoiceDto dto = new InvoiceDto();
         dto.setInvoiceId(entity.getInvoiceId());
         dto.setSupplierId(entity.getSupplier() != null ? entity.getSupplier().getSupplierId() : null);
+        dto.setSupplierName(entity.getSupplier() != null ? entity.getSupplier().getSupplierName() : null);
         dto.setPurchaseOrderId(entity.getPurchaseOrder() != null ? entity.getPurchaseOrder().getPoId() : null);
+        dto.setPoNumber(entity.getPurchaseOrder() != null ? entity.getPurchaseOrder().getPoNumber() : null);
         dto.setInvoiceNumber(entity.getInvoiceNumber());
         dto.setInvoiceDate(entity.getInvoiceDate());
         dto.setSubtotal(entity.getSubtotal());
@@ -128,6 +143,17 @@ public class InvoiceServiceImpl implements InvoiceService {
         dto.setDiscount(entity.getDiscount());
         dto.setTotalAmount(entity.getTotalAmount());
         dto.setStatus(entity.getStatus());
+        dto.setMatchStatus(entity.getMatchStatus());
+        dto.setVarianceAmount(entity.getVarianceAmount());
+        dto.setTolerancePct(entity.getTolerancePct());
+        dto.setMatchNotes(entity.getMatchNotes());
+        dto.setPdfFileKey(entity.getPdfFileKey());
+        dto.setPdfFileName(entity.getPdfFileName());
+        dto.setOverrideReason(entity.getOverrideReason());
+        dto.setDisputeReason(entity.getDisputeReason());
+        dto.setQtyOrdered(entity.getQtyOrdered());
+        dto.setQtyReceived(entity.getQtyReceived());
+        dto.setQtyInvoiced(entity.getQtyInvoiced());
         dto.setCreatedAt(entity.getCreatedAt());
         return dto;
     }

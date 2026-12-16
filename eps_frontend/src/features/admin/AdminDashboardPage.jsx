@@ -3,20 +3,24 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  Award,
-  CheckCircle2,
   Clock,
   Download,
   FileCheck,
+  Layers,
+  LockKeyhole,
   Package,
   ShieldCheck,
+  Sliders,
   Sparkles,
-  TrendingUp,
+  Upload,
+  Users,
 } from 'lucide-react'
 import {
   getAdminAnomalies,
   getAdminApprovalFunnel,
   getAdminDashboardSummary,
+  getCategories,
+  getProducts,
 } from '../../services/authApi'
 
 const money = (value) => new Intl.NumberFormat('en-IN', {
@@ -25,65 +29,49 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 }).format(Number(value || 0))
 
-const cycleTimes = [
-  { stage: 'Level 1 · Manager Review', hours: 8.4, target: 12 },
-  { stage: 'Level 2 · Finance Treasury', hours: 14.2, target: 24 },
-  { stage: 'Level 3 · Procurement Head', hours: 18.6, target: 24 },
-  { stage: 'PO Dispatch & Supplier Ack', hours: 3.1, target: 8 },
-]
-
-const supplierScorecards = [
-  { name: 'Dell India Pvt Ltd', onTime: 97, quality: '4.9/5', spend: 1940000, risk: 'Low' },
-  { name: 'Microsoft India', onTime: 99, quality: '4.8/5', spend: 1120000, risk: 'Low' },
-  { name: 'Adobe India', onTime: 94, quality: '4.7/5', spend: 685000, risk: 'Medium' },
-  { name: 'Zoho Corporation', onTime: 96, quality: '4.8/5', spend: 440000, risk: 'Low' },
-]
-
-function AdminDashboardPage({ session, onNavigate, requests = [], products = [], purchaseOrders = [] }) {
+function AdminDashboardPage({ session, onNavigate }) {
   const [summary, setSummary] = useState(null)
-  const [funnel, setFunnel] = useState(null)
+  const [funnel, setFunnel] = useState([])
   const [anomalies, setAnomalies] = useState([])
+  const [categories, setCategories] = useState([])
+  const [products, setProducts] = useState([])
 
   useEffect(() => {
     let active = true
     Promise.all([
-      getAdminDashboardSummary(),
-      getAdminApprovalFunnel(),
-      getAdminAnomalies(),
-    ]).then(([sumData, funnelData, anomalyData]) => {
+      getAdminDashboardSummary().catch(() => null),
+      getAdminApprovalFunnel().catch(() => []),
+      getAdminAnomalies().catch(() => []),
+      getCategories().catch(() => []),
+      getProducts().catch(() => []),
+    ]).then(([sumData, funnelData, anomalyData, catData, prodData]) => {
       if (!active) return
       if (sumData) setSummary(sumData)
-      if (funnelData) setFunnel(funnelData)
+      if (Array.isArray(funnelData)) setFunnel(funnelData)
       if (Array.isArray(anomalyData)) setAnomalies(anomalyData)
+      if (Array.isArray(catData)) setCategories(catData)
+      if (Array.isArray(prodData)) setProducts(prodData)
     })
     return () => { active = false }
   }, [])
 
-  const unverifiedProductsCount = summary?.unverifiedProducts ?? (products.filter((p) => p.verified === false || p.status === 'PENDING').length || 0)
-  const pendingOrdersCount = purchaseOrders.filter((po) => po.status === 'SUBMITTED' || po.status === 'DRAFT').length || 0
-  const pendingRequisitionsCount = summary?.pendingApprovals ?? requests.filter((r) => r.status === 'PENDING_APPROVAL').length
-  const totalCommitted = summary?.totalSpendCommitted || 4864200
-  const activePosCount = summary?.activePurchaseOrders ?? purchaseOrders.length
-  const pendingPayouts = summary?.pendingPayouts ?? pendingOrdersCount
+  const openCategoryCatalog = (categoryId = 'ALL') => {
+    try {
+      if (categoryId && categoryId !== 'ALL') {
+        localStorage.setItem('eps-admin-selected-category', String(categoryId))
+      } else {
+        localStorage.removeItem('eps-admin-selected-category')
+      }
+    } catch {
+      // ignore
+    }
+    onNavigate('admin-products')
+  }
 
-  const funnelSteps = [
-    { label: 'Submitted Requisitions', count: funnel?.submitted ?? Math.max(requests.length, 14), pct: 100 },
-    { label: 'In Approval Review', count: funnel?.pending ?? pendingRequisitionsCount, pct: 72 },
-    { label: 'Approved Requisitions', count: funnel?.approved ?? 9, pct: 64 },
-    { label: 'Purchase Orders Issued', count: funnel?.purchaseOrders ?? Math.max(activePosCount, 6), pct: 48 },
-  ]
-
-  const effectiveAnomalies = anomalies.length > 0 ? anomalies : [
-    { type: 'PRICE_SPIKE', severity: 'MEDIUM', message: 'Monitor unit quote +12% above 90-day moving baseline.' },
-    { type: 'SPLIT_ORDER_WATCH', severity: 'LOW', message: '2 requisitions under ₹50,000 in same week for Engineering.' },
-  ]
-
-  const departmentSpend = [
-    { name: 'Engineering', amount: 1850000, percentage: 74, color: '#A63F1B' },
-    { name: 'Product & Design', amount: 1240000, percentage: 62, color: '#C85A32' },
-    { name: 'Operations & Facilities', amount: 980000, percentage: 49, color: '#E07A5F' },
-    { name: 'People & HR', amount: 794200, percentage: 41, color: '#FFE5B4' },
-  ]
+  const cycleTimes = Array.isArray(summary?.cycleTimes) ? summary.cycleTimes : []
+  const supplierScorecards = Array.isArray(summary?.supplierScorecards) ? summary.supplierScorecards : []
+  const departmentSpend = Array.isArray(summary?.departmentSpend) ? summary.departmentSpend : []
+  const maxFunnelCount = Math.max(...funnel.map((s) => Number(s.count || 0)), 1)
 
   return (
     <div className="admin-dashboard">
@@ -91,104 +79,98 @@ function AdminDashboardPage({ session, onNavigate, requests = [], products = [],
         <div>
           <div className="admin-badge-pill">
             <ShieldCheck size={14} />
-            <span>Administrator Control Center · v2</span>
+            <span>Admin Control Center · Access, Config &amp; System Health</span>
           </div>
-          <h1 style={{ marginTop: '8px' }}>Executive Procurement Dashboard</h1>
+          <h1 style={{ marginTop: '8px' }}>Platform Administration Dashboard</h1>
           <p>
-            Welcome, <strong>{session.fullName || 'Admin'}</strong>. Monitor approval funnel bottlenecks, anomaly alerts, supplier scorecards, and payouts.
+            Welcome, <strong>{session.fullName || 'Admin'}</strong>. Manage users, lockouts, thresholds, master data, and system health (SoD: Admin never approves PRs or payouts).
           </p>
         </div>
         <div className="heading-actions">
-          <button className="quiet-button" type="button" onClick={() => onNavigate('reports')}>
+          <button className="quiet-button" type="button" onClick={() => openCategoryCatalog('ALL')}>
+            <Layers size={16} /> Categories &amp; Products ({categories.length})
+          </button>
+          <button className="quiet-button" type="button" onClick={() => onNavigate('admin-reports')}>
             <Download size={16} /> Export CSV Hub
           </button>
-          <button className="primary-button" type="button" onClick={() => onNavigate('product-verification')}>
-            <FileCheck size={16} /> Verify Products ({unverifiedProductsCount})
+          <button className="primary-button" type="button" onClick={() => onNavigate('admin-users')}>
+            <Users size={16} /> Manage Users ({summary?.lockedUsers ?? 0} Locked)
           </button>
         </div>
       </div>
 
       <section className="signal-panel admin-signal">
-        <div className="signal-icon">
-          <Sparkles size={20} />
-        </div>
+        <div className="signal-icon"><Sparkles size={20} /></div>
         <div>
-          <strong>System Health: Outbox + JWT RBAC + Three-Way Match Operational</strong>
-          <p>Role-protected Spring Security endpoints and PostgreSQL Flyway V38 schema active across all roles.</p>
+          <strong>System Health: Outbox ({summary?.outboxPending ?? 0} pending, {summary?.outboxFailed ?? 0} failed) · {summary?.activeSseConnections ?? 0} live SSE streams</strong>
+          <p>Admin manages access, lockouts, cost centers, quarterly budgets, and approval thresholds while preserving Separation of Duties.</p>
         </div>
-        <button className="text-button" type="button" onClick={() => onNavigate('finance-dashboard')}>
-          Open Match Inspector <ArrowRight size={15} />
+        <button className="text-button" type="button" onClick={() => onNavigate('admin-health')}>
+          Open System Health <ArrowRight size={15} />
         </button>
       </section>
 
-      {/* 6 KPI Cards */}
+      {/* 6 Real KPI Cards */}
       <div className="kpi-grid kpi-grid-6">
-        <article>
-          <span className="kpi-label">Total Spend Committed</span>
-          <strong>{money(totalCommitted)}</strong>
-          <small><TrendingUp size={13} /> +14% vs last quarter</small>
+        <article className="kpi-actionable" onClick={() => onNavigate('admin-users')} role="button" tabIndex={0}>
+          <span className="kpi-label">Enterprise Users</span>
+          <strong>{summary?.totalUsers ?? 0}</strong>
+          <small>{summary?.lockedUsers ?? 0} currently locked</small>
         </article>
-        <article className="kpi-actionable" onClick={() => onNavigate('product-verification')} role="button" tabIndex={0}>
-          <span className="kpi-label">Unverified Products</span>
-          <strong className="amber-text">{unverifiedProductsCount}</strong>
-          <small className="amber-text"><Activity size={13} /> Admin sign-off needed</small>
+        <article className="kpi-actionable" onClick={() => onNavigate('admin-security')} role="button" tabIndex={0}>
+          <span className="kpi-label">Locked Accounts</span>
+          <strong className="amber-text">{summary?.lockedUsers ?? 0}</strong>
+          <small><LockKeyhole size={13} /> Click to inspect attempts</small>
         </article>
-        <article className="kpi-actionable" onClick={() => onNavigate('approvals')} role="button" tabIndex={0}>
-          <span className="kpi-label">Pending Approvals</span>
-          <strong>{pendingRequisitionsCount}</strong>
-          <small><CheckCircle2 size={13} /> Multi-tier SLA active</small>
+        <article className="kpi-actionable" onClick={() => openCategoryCatalog('ALL')} role="button" tabIndex={0}>
+          <span className="kpi-label">Categories &amp; Catalog</span>
+          <strong>{summary?.totalCategories ?? categories.length} Cat / {summary?.totalProducts ?? products.length} Items</strong>
+          <small><FileCheck size={13} /> {summary?.unverifiedProducts ?? 0} unverified · Edit / CSV Import</small>
         </article>
-        <article className="kpi-actionable" onClick={() => onNavigate('purchase-orders')} role="button" tabIndex={0}>
-          <span className="kpi-label">Active Purchase Orders</span>
-          <strong>{activePosCount}</strong>
-          <small><Package size={13} /> {pendingPayouts} awaiting payout</small>
+        <article className="kpi-actionable" onClick={() => onNavigate('admin-config')} role="button" tabIndex={0}>
+          <span className="kpi-label">PO Spend Committed</span>
+          <strong>{money(summary?.totalSpendCommitted ?? 0)}</strong>
+          <small>{summary?.activePurchaseOrders ?? 0} POs · {summary?.paidOrders ?? 0} paid</small>
         </article>
-        <article>
-          <span className="kpi-label">Anomaly Flags</span>
-          <strong className="amber-text">{effectiveAnomalies.length}</strong>
-          <small><AlertTriangle size={13} /> Automated audit scan</small>
+        <article className="kpi-actionable" onClick={() => onNavigate('admin-health')} role="button" tabIndex={0}>
+          <span className="kpi-label">Outbox Queue</span>
+          <strong>{summary?.outboxPending ?? 0}</strong>
+          <small><Activity size={13} /> {summary?.outboxFailed ?? 0} failed / {summary?.storageErrors ?? 0} S3 err</small>
         </article>
-        <article>
-          <span className="kpi-label">Negotiated Savings</span>
-          <strong style={{ color: '#15803D' }}>{money(342000)}</strong>
-          <small><Award size={13} /> 7.1% below list rates</small>
+        <article className="kpi-actionable" onClick={() => onNavigate('admin-config')} role="button" tabIndex={0}>
+          <span className="kpi-label">Active Suppliers</span>
+          <strong>{summary?.totalSuppliers ?? 0}</strong>
+          <small><Sliders size={13} /> Config &amp; blacklists</small>
         </article>
       </div>
 
-      {/* Row 1: Approval Funnel + Cycle Time + Anomalies */}
       <div className="dashboard-grid">
         <div className="admin-analytics-column">
           <section className="content-panel">
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Pipeline Conversion</p>
-                <h2>Approval Funnel</h2>
-              </div>
-              <button className="text-button" type="button" onClick={() => onNavigate('approvals')}>
-                Review Queue <ArrowRight size={14} />
-              </button>
+              <div><p className="eyebrow">Live Database Pipeline</p><h2>Procurement Approval Funnel</h2></div>
             </div>
             <div className="funnel-list">
-              {funnelSteps.map((step) => (
-                <div className="funnel-row" key={step.label}>
-                  <div className="funnel-meta">
-                    <strong>{step.label}</strong>
-                    <span>{step.count} records</span>
+              {funnel.map((step) => {
+                const pct = Math.round((Number(step.count || 0) / maxFunnelCount) * 100)
+                return (
+                  <div className="funnel-row" key={step.stage}>
+                    <div className="funnel-meta">
+                      <strong>{step.stage}</strong>
+                      <span>{step.count} records</span>
+                    </div>
+                    <div className="spend-progress-track">
+                      <div className="spend-progress-fill" style={{ width: `${pct}%`, background: '#A63F1B' }} />
+                    </div>
                   </div>
-                  <div className="spend-progress-track">
-                    <div className="spend-progress-fill" style={{ width: `${step.pct}%`, background: '#A63F1B' }} />
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </section>
 
           <section className="content-panel" style={{ marginTop: '24px' }}>
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Stage Bottleneck Analysis</p>
-                <h2>Average Cycle Time per Stage</h2>
-              </div>
+              <div><p className="eyebrow">Computed from approval_history</p><h2>Average Stage Cycle Time</h2></div>
             </div>
             <div className="spend-breakdown">
               {cycleTimes.map((item) => (
@@ -201,8 +183,8 @@ function AdminDashboardPage({ session, onNavigate, requests = [], products = [],
                     <div
                       className="spend-progress-fill"
                       style={{
-                        width: `${Math.min(100, Math.round((item.hours / 24) * 100))}%`,
-                        background: item.hours > 16 ? '#B45309' : '#A63F1B',
+                        width: `${Math.min(100, Math.round((item.hours / Math.max(item.target, 1)) * 100))}%`,
+                        background: item.hours > item.target ? '#B45309' : '#A63F1B',
                       }}
                     />
                   </div>
@@ -213,26 +195,19 @@ function AdminDashboardPage({ session, onNavigate, requests = [], products = [],
 
           <section className="content-panel" style={{ marginTop: '24px' }}>
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Vendor Governance</p>
-                <h2>Supplier Performance Scorecards</h2>
-              </div>
+              <div><p className="eyebrow">Vendor Governance</p><h2>Live Supplier Scorecards</h2></div>
             </div>
             <div className="request-table">
-              <div className="table-head" style={{ gridTemplateColumns: '1.3fr 0.7fr 0.7fr 0.9fr 0.6fr' }}>
-                <span>Supplier</span>
-                <span>On-Time</span>
-                <span>Quality</span>
-                <span>Spend</span>
-                <span>Risk</span>
+              <div className="table-head" style={{ gridTemplateColumns: '1.3fr 0.7fr 0.7fr 0.9fr 0.7fr' }}>
+                <span>Supplier</span><span>On-Time</span><span>Rejection</span><span>PO Spend</span><span>Status</span>
               </div>
               {supplierScorecards.map((sup) => (
-                <div className="table-row" key={sup.name} style={{ gridTemplateColumns: '1.3fr 0.7fr 0.7fr 0.9fr 0.6fr' }}>
+                <div className="table-row" key={sup.supplierId} style={{ gridTemplateColumns: '1.3fr 0.7fr 0.7fr 0.9fr 0.7fr' }}>
                   <strong>{sup.name}</strong>
                   <span>{sup.onTime}%</span>
-                  <span>{sup.quality}</span>
+                  <span>{sup.rejectionRate}%</span>
                   <strong>{money(sup.spend)}</strong>
-                  <span className={`risk-pill risk-${sup.risk.toLowerCase()}`}>{sup.risk}</span>
+                  <span className={`risk-pill ${sup.blacklisted ? 'risk-high' : 'risk-low'}`}>{sup.blacklisted ? 'BLACKLISTED' : 'ACTIVE'}</span>
                 </div>
               ))}
             </div>
@@ -242,19 +217,39 @@ function AdminDashboardPage({ session, onNavigate, requests = [], products = [],
         <div className="admin-sidebar-column">
           <section className="content-panel">
             <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Automated Risk Engine</p>
-                <h2>Spend Anomaly Alerts</h2>
-              </div>
+              <div><p className="eyebrow">Live Security &amp; SLA Watch</p><h2>System Alerts</h2></div>
             </div>
             <div className="anomaly-list">
-              {effectiveAnomalies.map((alert, i) => (
-                <div className="anomaly-card" key={i}>
-                  <div className="anomaly-head">
-                    <span className="anomaly-type">{alert.type || 'AUDIT_ALERT'}</span>
-                    <small>{alert.severity || 'INFO'}</small>
+              {anomalies.length === 0 ? (
+                <p className="muted-copy">No active anomalies or locked accounts detected.</p>
+              ) : (
+                anomalies.map((a, idx) => (
+                  <div className="anomaly-item" key={idx}>
+                    <AlertTriangle size={16} style={{ flexShrink: 0, color: a.severity === 'HIGH' ? '#B91C1C' : '#B45309' }} />
+                    <div>
+                      <strong>{a.type}</strong>
+                      <small style={{ display: 'block' }}>{a.message}</small>
+                    </div>
                   </div>
-                  <p>{alert.message}</p>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className="content-panel" style={{ marginTop: '24px' }}>
+            <div className="panel-heading">
+              <div><p className="eyebrow">Live Department Allocations</p><h2>Spend by Department</h2></div>
+            </div>
+            <div className="spend-breakdown">
+              {departmentSpend.map((d) => (
+                <div className="spend-item" key={d.departmentId}>
+                  <div className="spend-item-header">
+                    <strong>{d.name}</strong>
+                    <span>{money(d.amount)} <small>({d.percentage}%)</small></span>
+                  </div>
+                  <div className="spend-progress-track">
+                    <div className="spend-progress-fill" style={{ width: `${d.percentage}%`, background: '#A63F1B' }} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -263,44 +258,37 @@ function AdminDashboardPage({ session, onNavigate, requests = [], products = [],
           <section className="content-panel" style={{ marginTop: '24px' }}>
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Cost-Center Utilization</p>
-                <h2>Department Spend vs Cap</h2>
+                <p className="eyebrow">Master Catalog Control</p>
+                <h2>Categories &amp; Products</h2>
               </div>
+              <button className="primary-button sm-button" type="button" onClick={() => openCategoryCatalog('ALL')}>
+                <Upload size={13} /> Manage / Import CSV
+              </button>
             </div>
-            <div className="spend-breakdown">
-              {departmentSpend.map((dept) => (
-                <div className="spend-item" key={dept.name}>
-                  <div className="spend-item-header">
-                    <strong>{dept.name}</strong>
-                    <span>{money(dept.amount)} <small>({dept.percentage}%)</small></span>
-                  </div>
-                  <div className="spend-progress-track">
-                    <div
-                      className="spend-progress-fill"
-                      style={{ width: `${dept.percentage}%`, background: dept.color }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="content-panel admin-export-card" style={{ marginTop: '24px' }}>
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Compliance &amp; Outbox</p>
-                <h2>1-Click Audit &amp; CSV Center</h2>
+            {categories.length === 0 ? (
+              <p className="muted-copy">No categories loaded yet. Open Categories &amp; Products to create or import CSV.</p>
+            ) : (
+              <div className="quick-reorder-list">
+                {categories.map((cat) => {
+                  const itemCount = products.filter((p) => String(p.categoryId) === String(cat.categoryId)).length
+                  return (
+                    <div className="quick-reorder-row" key={cat.categoryId}>
+                      <div>
+                        <strong>{cat.categoryName}</strong>
+                        <small>{itemCount} product(s) · {cat.status || 'ACTIVE'}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="quiet-button sm-button"
+                        onClick={() => openCategoryCatalog(cat.categoryId)}
+                      >
+                        <Package size={13} /> Manage <ArrowRight size={12} />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
-            </div>
-            <p className="muted-copy" style={{ marginBottom: '16px' }}>
-              Export all 8 enterprise procurement datasets or inspect the transactional Outbox event ledger.
-            </p>
-            <button className="primary-button full" type="button" onClick={() => onNavigate('approvals')}>
-              Review Approval Queue ({pendingRequisitionsCount})
-            </button>
-            <button className="quiet-button full" style={{ marginTop: '10px' }} type="button" onClick={() => onNavigate('reports')}>
-              <Download size={15} /> Open CSV &amp; Audit Center
-            </button>
+            )}
           </section>
         </div>
       </div>

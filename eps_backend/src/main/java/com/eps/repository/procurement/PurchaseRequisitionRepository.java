@@ -9,5 +9,6 @@ import java.util.List;
 @Repository
 public interface PurchaseRequisitionRepository extends JpaRepository<PurchaseRequisition, Long> {
 	List<PurchaseRequisition> findByRequestedBy_UserId(Long userId);
+	List<PurchaseRequisition> findByDepartment_DepartmentId(Long departmentId);
 	boolean existsByRequestNumber(String requestNumber);
 }

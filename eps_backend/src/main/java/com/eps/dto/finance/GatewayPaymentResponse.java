@@ -10,11 +10,16 @@ import java.time.LocalDateTime;
 public class GatewayPaymentResponse {
     Long transactionId;
     Long purchaseOrderId;
+    String poNumber;
     String gatewayReference;
     String paymentMethod;
     BigDecimal amount;
     String status;
     LocalDateTime otpExpiresAt;
+    Long initiatedById;
+    String initiatedByName;
+    Long confirmedById;
+    String confirmedByName;
     String message;
     String sandboxOtp;
 }

@@ -68,6 +68,23 @@ public class User {
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manager_id")
+    private User manager;
+
+    @Column(name = "must_change_password", nullable = false)
+    @Builder.Default
+    private Boolean mustChangePassword = false;
+
+    @Column(name = "unlock_reason", length = 500)
+    private String unlockReason;
+
+    @Column(name = "unlocked_by")
+    private Long unlockedBy;
+
+    @Column(name = "unlocked_at")
+    private LocalDateTime unlockedAt;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

@@ -1,15 +1,24 @@
 package com.eps.service.finance.impl;
 
 import com.eps.dto.finance.*;
+import com.eps.entity.common.SodViolationLog;
+import com.eps.entity.finance.Invoice;
+import com.eps.entity.finance.Payment;
 import com.eps.entity.finance.PaymentGatewayTransaction;
 import com.eps.entity.organization.User;
 import com.eps.entity.procurement.PurchaseOrder;
 import com.eps.exception.BusinessRuleException;
+import com.eps.repository.common.SodViolationLogRepository;
+import com.eps.repository.finance.BudgetRepository;
+import com.eps.repository.finance.BudgetReservationRepository;
+import com.eps.repository.finance.InvoiceRepository;
 import com.eps.repository.finance.PaymentGatewayTransactionRepository;
+import com.eps.repository.finance.PaymentRepository;
 import com.eps.repository.organization.UserRepository;
 import com.eps.repository.procurement.PurchaseOrderRepository;
 import com.eps.security.EpsPrincipal;
 import com.eps.service.common.NotificationService;
+import com.eps.service.common.OutboxService;
 import com.eps.service.finance.PaymentGatewayService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -18,107 +27,262 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(noRollbackFor = BusinessRuleException.class)
 public class PaymentGatewayServiceImpl implements PaymentGatewayService {
-    private static final List<String> METHODS = List.of("CARD", "NET_BANKING", "UPI");
+    private static final List<String> METHODS = List.of("CARD", "CREDIT_CARD", "DEBIT_CARD", "NET_BANKING", "UPI", "QR_CODE");
     private static final String SANDBOX_OTP = "123456";
+    private static final String HEAD_DEMO_MPIN = "1234";
 
     private final PaymentGatewayTransactionRepository transactionRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final UserRepository userRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final PaymentRepository paymentRepository;
+    private final BudgetRepository budgetRepository;
+    private final BudgetReservationRepository budgetReservationRepository;
+    private final SodViolationLogRepository sodViolationLogRepository;
     private final NotificationService notificationService;
+    private final OutboxService outboxService;
 
     @Override
     @Transactional(readOnly = true)
     public List<String> supportedMethods() { return METHODS; }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<GatewayPaymentResponse> listTransactions() {
+        return transactionRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(t -> response(t, null, null))
+                .toList();
+    }
+
+    @Override
     public GatewayPaymentResponse initiate(GatewayPaymentRequest request) {
-        if (request.getPurchaseOrderId() == null || request.getInitiatedById() == null
-                || request.getAmount() == null || request.getPaymentMethod() == null) {
-            throw new IllegalArgumentException("purchaseOrderId, initiatedById, paymentMethod and amount are required.");
+        if (request.getPurchaseOrderId() == null || request.getAmount() == null || request.getPaymentMethod() == null) {
+            throw new IllegalArgumentException("purchaseOrderId, paymentMethod and amount are required.");
         }
         String method = request.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
         if (!METHODS.contains(method)) throw new IllegalArgumentException("Unsupported payment method. Use: " + METHODS);
 
         PurchaseOrder po = purchaseOrder(request.getPurchaseOrderId());
-        if (!"APPROVED".equalsIgnoreCase(po.getStatus())) {
-            throw new IllegalStateException("Only an APPROVED purchase order can be paid. Current status: " + po.getStatus());
+        if ("PAID".equalsIgnoreCase(po.getStatus()) || "REJECTED".equalsIgnoreCase(po.getStatus())) {
+            throw new IllegalStateException("Purchase order cannot be paid in status: " + po.getStatus());
         }
-        if (po.getGrandTotal() == null || po.getGrandTotal().compareTo(request.getAmount()) != 0) {
-            throw new IllegalArgumentException("Payment amount must exactly equal the purchase order grand total.");
+        if ("PARTIALLY_RECEIVED".equalsIgnoreCase(po.getStatus())) {
+            throw new BusinessRuleException("Quantity mismatch / partial delivery: PO " + po.getPoNumber() + " is PARTIALLY_RECEIVED and blocked from payment.");
         }
+
+        // Block payment if any linked invoice is QTY_MISMATCH or un-overridden VARIANCE / DISPUTED
+        List<Invoice> linkedInvoices = invoiceRepository.findAll().stream()
+                .filter(inv -> inv.getPurchaseOrder() != null && Objects.equals(inv.getPurchaseOrder().getPoId(), po.getPoId()))
+                .toList();
+        for (Invoice inv : linkedInvoices) {
+            if ("QTY_MISMATCH".equalsIgnoreCase(inv.getMatchStatus())) {
+                throw new BusinessRuleException("Payment blocked: invoice " + inv.getInvoiceNumber() + " has a Quantity Mismatch against Warehouse GRN.");
+            }
+            if ("VARIANCE".equalsIgnoreCase(inv.getMatchStatus()) || "DISPUTED".equalsIgnoreCase(inv.getMatchStatus())) {
+                throw new BusinessRuleException("Payment blocked: invoice " + inv.getInvoiceNumber() + " is flagged as " + inv.getMatchStatus() + ". Override with a reason or resolve first.");
+            }
+        }
+
         Long initiatorId = request.getInitiatedById();
+        String actingRole = null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof EpsPrincipal principal && principal.userId() != null) {
             initiatorId = principal.userId();
+            actingRole = principal.role();
+        }
+        if (initiatorId == null) {
+            throw new BusinessRuleException("Authenticated Finance or Procurement Head user is required.");
         }
         final Long resolvedInitiatorId = initiatorId;
         User user = userRepository.findById(resolvedInitiatorId)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + resolvedInitiatorId));
+        if (actingRole == null && user.getRole() != null) {
+            actingRole = user.getRole().getRoleName();
+        }
+        boolean isProcurementHead = "PROCUREMENT_HEAD".equalsIgnoreCase(actingRole);
+        String expectedCode = isProcurementHead ? HEAD_DEMO_MPIN : SANDBOX_OTP;
 
-        // Separation of duties: person initiating payout must NOT be the person who raised the PO / requisition
+        // SoD check 1: initiator must not be the original requester
         Long poRequesterId = po.getRequestedBy() != null ? po.getRequestedBy().getUserId() : null;
         Long reqRequesterId = (po.getPurchaseRequisition() != null && po.getPurchaseRequisition().getRequestedBy() != null)
                 ? po.getPurchaseRequisition().getRequestedBy().getUserId()
                 : null;
         if (Objects.equals(poRequesterId, user.getUserId()) || Objects.equals(reqRequesterId, user.getUserId())) {
+            logSod(user, "PAYOUT_INITIATE", po.getPoNumber(), "Requester attempted to initiate payout for own purchase.");
             throw new BusinessRuleException("Separation of duties violation: the person initiating a payout cannot be the one who raised the request.");
         }
 
         PaymentGatewayTransaction transaction = transactionRepository.save(PaymentGatewayTransaction.builder()
-            .purchaseOrder(po).initiatedBy(user).paymentMethod(method).amount(request.getAmount())
+                .purchaseOrder(po)
+                .initiatedBy(user)
+                .paymentMethod(method)
+                .amount(request.getAmount())
                 .gatewayReference("PG-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT))
-                .otpCode(SANDBOX_OTP).otpExpiresAt(LocalDateTime.now().plusMinutes(10)).status("OTP_PENDING").build());
+                .otpCode(expectedCode)
+                .otpExpiresAt(LocalDateTime.now().plusMinutes(10))
+                .status("OTP_PENDING")
+                .build());
         po.setStatus("PAYMENT_PENDING");
-        notificationService.createAndSendNotification(user.getUserId(), "Payment OTP created",
-                "An OTP was created for purchase order " + po.getPoNumber() + ". Confirm it within 10 minutes.",
+        purchaseOrderRepository.save(po);
+
+        notificationService.createAndSendNotification(user.getUserId(),
+                isProcurementHead ? "PO Payment Initiated" : "Dual-Control Payout Initiated",
+                "Payment initiated for " + po.getPoNumber() + " via " + method + " (" + transaction.getGatewayReference() + ").",
                 "PURCHASE_ORDER", po.getPoId());
-        return response(transaction, "OTP created. Confirm the transaction to complete payment.", SANDBOX_OTP);
+        String msg = isProcurementHead
+                ? "Payment initialized. Authorize with 4-digit Demo MPIN (1234)."
+                : "Payout initiated. Awaiting confirmation from a second Finance user (OTP: 123456).";
+        return response(transaction, msg, expectedCode);
     }
 
     @Override
     public GatewayPaymentResponse confirm(Long transactionId, OtpConfirmationRequest request) {
         PaymentGatewayTransaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new EntityNotFoundException("Gateway transaction not found with id: " + transactionId));
-        if (!"OTP_PENDING".equals(transaction.getStatus())) throw new IllegalStateException("This transaction is already " + transaction.getStatus());
+        if (!"OTP_PENDING".equals(transaction.getStatus())) {
+            throw new IllegalStateException("This transaction is already " + transaction.getStatus());
+        }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        User confirmer = null;
+        boolean isProcurementHead = false;
         if (auth != null && auth.getPrincipal() instanceof EpsPrincipal principal && principal.userId() != null) {
+            confirmer = userRepository.findById(principal.userId()).orElse(null);
+            isProcurementHead = "PROCUREMENT_HEAD".equalsIgnoreCase(principal.role());
             PurchaseOrder po = transaction.getPurchaseOrder();
             Long poRequesterId = po != null && po.getRequestedBy() != null ? po.getRequestedBy().getUserId() : null;
             Long reqRequesterId = (po != null && po.getPurchaseRequisition() != null && po.getPurchaseRequisition().getRequestedBy() != null)
                     ? po.getPurchaseRequisition().getRequestedBy().getUserId()
                     : null;
             if (Objects.equals(poRequesterId, principal.userId()) || Objects.equals(reqRequesterId, principal.userId())) {
+                logSod(confirmer, "PAYOUT_CONFIRM", po != null ? po.getPoNumber() : String.valueOf(transactionId),
+                        "Original requester attempted to confirm payout.");
                 throw new BusinessRuleException("Separation of duties violation: the requester cannot confirm a payout for their own purchase.");
             }
+            if (!isProcurementHead && transaction.getInitiatedBy() != null && Objects.equals(transaction.getInitiatedBy().getUserId(), principal.userId())) {
+                logSod(confirmer, "PAYOUT_SELF_CONFIRM", po != null ? po.getPoNumber() : String.valueOf(transactionId),
+                        "Finance initiator attempted to self-confirm their own payout.");
+                throw new BusinessRuleException("Dual-control Separation of Duties: a different Finance user must confirm this payout (initiated by "
+                        + fullName(transaction.getInitiatedBy()) + ").");
+            }
         }
+
         if (LocalDateTime.now().isAfter(transaction.getOtpExpiresAt())) {
-            transaction.setStatus("FAILED"); transaction.setFailureReason("OTP expired");
-            return response(transaction, "OTP expired. Start a new payment.", null);
+            transaction.setStatus("FAILED");
+            transaction.setFailureReason("OTP expired");
+            return response(transaction, "OTP/MPIN expired. Start a new payment.", null);
         }
-        if (request == null || !transaction.getOtpCode().equals(request.getOtp())) {
-            transaction.setStatus("FAILED"); transaction.setFailureReason("Invalid OTP");
-            transaction.getPurchaseOrder().setStatus("APPROVED");
-            return response(transaction, "OTP is invalid; the purchase order remains APPROVED.", null);
+        String suppliedCode = request != null && request.getOtp() != null ? request.getOtp().trim() : "";
+        boolean validCode = transaction.getOtpCode().equals(suppliedCode)
+                || (isProcurementHead && (HEAD_DEMO_MPIN.equals(suppliedCode) || SANDBOX_OTP.equals(suppliedCode)));
+        if (!validCode) {
+            transaction.setStatus("FAILED");
+            transaction.setFailureReason("Invalid MPIN/OTP");
+            transaction.getPurchaseOrder().setStatus("SUBMITTED");
+            return response(transaction, "MPIN/OTP is invalid; purchase order was not marked paid.", null);
         }
-        transaction.setStatus("SUCCESS"); transaction.setConfirmedAt(LocalDateTime.now());
-        transaction.getPurchaseOrder().setStatus("PAID");
-        notificationService.createAndSendNotification(transaction.getInitiatedBy().getUserId(), "Payment successful",
-                "Payment for purchase order " + transaction.getPurchaseOrder().getPoNumber() + " was successful.",
-                "PURCHASE_ORDER", transaction.getPurchaseOrder().getPoId());
-        return response(transaction, "Payment successful; purchase order status is PAID.", null);
+
+        transaction.setStatus("SUCCESS");
+        transaction.setConfirmedAt(LocalDateTime.now());
+        transaction.setConfirmedBy(confirmer);
+        PurchaseOrder po = transaction.getPurchaseOrder();
+        po.setStatus("PAID");
+        purchaseOrderRepository.save(po);
+
+        // Mark linked invoices PAID and create dual-control Payment ledger entry
+        List<Invoice> invoices = invoiceRepository.findAll().stream()
+                .filter(inv -> inv.getPurchaseOrder() != null && Objects.equals(inv.getPurchaseOrder().getPoId(), po.getPoId()))
+                .toList();
+        for (Invoice inv : invoices) {
+            inv.setStatus("PAID");
+            invoiceRepository.save(inv);
+            paymentRepository.save(Payment.builder()
+                    .invoice(inv)
+                    .paymentReference(transaction.getGatewayReference())
+                    .paymentMethod(transaction.getPaymentMethod())
+                    .paymentDate(LocalDate.now())
+                    .amount(transaction.getAmount())
+                    .paymentStatus("PAID")
+                    .initiatedBy(transaction.getInitiatedBy())
+                    .confirmedBy(confirmer)
+                    .remarks("Dual-control payout: Initiated by " + fullName(transaction.getInitiatedBy())
+                            + ", Confirmed by " + fullName(confirmer))
+                    .build());
+        }
+
+        // Move budget reservation to CONSUMED and update utilizedAmount
+        if (po.getPurchaseRequisition() != null) {
+            budgetReservationRepository.findByRequestId(po.getPurchaseRequisition().getRequestId()).ifPresent(res -> {
+                if ("RESERVED".equalsIgnoreCase(res.getStatus())) {
+                    res.setStatus("CONSUMED");
+                    budgetReservationRepository.save(res);
+                    budgetRepository.findById(res.getBudgetId()).ifPresent(b -> {
+                        BigDecimal used = b.getUtilizedAmount() != null ? b.getUtilizedAmount() : BigDecimal.ZERO;
+                        b.setUtilizedAmount(used.add(transaction.getAmount()));
+                        budgetRepository.save(b);
+                    });
+                }
+            });
+        }
+
+        notificationService.createAndSendNotification(transaction.getInitiatedBy().getUserId(), "Dual-Control Payment Completed",
+                "Payment for " + po.getPoNumber() + " confirmed by " + fullName(confirmer) + ".",
+                "PURCHASE_ORDER", po.getPoId());
+        outboxService.publish("Payment", String.valueOf(transaction.getGatewayTransactionId()),
+                "payment.confirmed", "PAYMENT_CONFIRMED",
+                Map.of("poId", po.getPoId(), "poNumber", po.getPoNumber(),
+                        "initiatedBy", fullName(transaction.getInitiatedBy()),
+                        "confirmedBy", fullName(confirmer), "amount", transaction.getAmount()));
+        return response(transaction, "Payment confirmed by " + fullName(confirmer) + "; purchase order status is PAID.", null);
     }
 
-    private PurchaseOrder purchaseOrder(Long id) { return purchaseOrderRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("PurchaseOrder not found with id: " + id)); }
-    private GatewayPaymentResponse response(PaymentGatewayTransaction t, String message, String sandboxOtp) { return GatewayPaymentResponse.builder().transactionId(t.getGatewayTransactionId()).purchaseOrderId(t.getPurchaseOrder().getPoId()).gatewayReference(t.getGatewayReference()).paymentMethod(t.getPaymentMethod()).amount(t.getAmount()).status(t.getStatus()).otpExpiresAt(t.getOtpExpiresAt()).message(message).sandboxOtp(sandboxOtp).build(); }
+    private void logSod(User user, String action, String targetId, String reason) {
+        sodViolationLogRepository.save(SodViolationLog.builder()
+                .userId(user != null ? user.getUserId() : null)
+                .userEmail(user != null ? user.getEmail() : null)
+                .userRole(user != null && user.getRole() != null ? user.getRole().getRoleName() : "FINANCE")
+                .actionType(action)
+                .targetType("PurchaseOrder")
+                .targetId(targetId)
+                .reason(reason)
+                .build());
+    }
+
+    private String fullName(User user) {
+        if (user == null) return "Finance Officer";
+        return (user.getFirstName() + " " + (user.getLastName() != null ? user.getLastName() : "")).trim();
+    }
+
+    private PurchaseOrder purchaseOrder(Long id) {
+        return purchaseOrderRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("PurchaseOrder not found with id: " + id));
+    }
+
+    private GatewayPaymentResponse response(PaymentGatewayTransaction t, String message, String sandboxOtp) {
+        return GatewayPaymentResponse.builder()
+                .transactionId(t.getGatewayTransactionId())
+                .purchaseOrderId(t.getPurchaseOrder().getPoId())
+                .poNumber(t.getPurchaseOrder().getPoNumber())
+                .gatewayReference(t.getGatewayReference())
+                .paymentMethod(t.getPaymentMethod())
+                .amount(t.getAmount())
+                .status(t.getStatus())
+                .otpExpiresAt(t.getOtpExpiresAt())
+                .initiatedById(t.getInitiatedBy() != null ? t.getInitiatedBy().getUserId() : null)
+                .initiatedByName(fullName(t.getInitiatedBy()))
+                .confirmedById(t.getConfirmedBy() != null ? t.getConfirmedBy().getUserId() : null)
+                .confirmedByName(t.getConfirmedBy() != null ? fullName(t.getConfirmedBy()) : null)
+                .message(message)
+                .sandboxOtp(sandboxOtp)
+                .build();
+    }
 }

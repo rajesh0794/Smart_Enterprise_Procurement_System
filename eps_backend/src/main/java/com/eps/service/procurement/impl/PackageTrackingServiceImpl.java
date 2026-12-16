@@ -22,7 +22,8 @@ import java.util.Set;
 @Transactional
 public class PackageTrackingServiceImpl implements PackageTrackingService {
     private static final Set<String> STATUSES = Set.of(
-            "CREATED", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "DELAYED", "CANCELLED");
+            "CREATED", "ACCEPTED", "IN_PRODUCTION", "PACKED", "DISPATCHED", "SHIPPED",
+            "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "DELAYED", "CANCELLED");
 
     private final PackageTrackingRepository trackingRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;

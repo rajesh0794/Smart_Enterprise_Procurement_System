@@ -18,10 +18,12 @@ import {
   X,
 } from 'lucide-react'
 import StatusBadge from '../../components/procurement/StatusBadge'
+import { normalizeRole } from '../../config/roles'
 import {
   confirmPaymentOtp,
   createSupplier,
   downloadInvoiceCsv,
+  getEmployeeDashboard,
   getInvoices,
   getPurchaseOrders,
   getSuppliers,
@@ -180,12 +182,101 @@ const normalizeOrder = (po, supplierList) => {
   }
 }
 
-function AdminOrdersPage({ onNavigate }) {
-  const [activeTab, setActiveTab] = useState('ORDERS') // ORDERS, SUPPLIERS, INVOICES
-  const [orders, setOrders] = useState(initialOrders)
-  const [suppliers, setSuppliers] = useState(initialSuppliers)
-  const [invoices, setInvoices] = useState(initialInvoices)
-  const [isLoading, setIsLoading] = useState(false)
+async function loadOrdersViewData({ isEmployee, userId }) {
+  if (isEmployee) {
+    const [posData, invsData, dashData] = await Promise.all([
+      getPurchaseOrders().catch(() => []),
+      userId ? getInvoices(userId).catch(() => []) : Promise.resolve([]),
+      userId ? getEmployeeDashboard(userId).catch(() => null) : Promise.resolve(null),
+    ])
+
+    const trackingByPo = new Map(
+      (Array.isArray(dashData?.orderTimelines) ? dashData.orderTimelines : []).map((t) => [String(t.poId), t])
+    )
+
+    let localApprovedPos = []
+    try {
+      const stored = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
+      localApprovedPos = Array.isArray(stored)
+        ? stored.filter((lp) => userId && String(lp.requestedById || '') === String(userId))
+        : []
+    } catch {
+      localApprovedPos = []
+    }
+
+    const serverPos = (Array.isArray(posData) ? posData : [])
+      .filter((po) => !userId || String(po.requestedById || '') === String(userId))
+      .map((po) => {
+        const trk = trackingByPo.get(String(po.poId))
+        const trackingText = trk?.trackingNumber
+          ? `Tracking: ${trk.trackingNumber} (${trk.trackingStatus || 'Dispatched'})${trk.grnConfirmed ? ' · GRN Confirmed' : ''}`
+          : (po.supplierResponseStatus ? `Supplier: ${po.supplierResponseStatus}` : 'Awaiting supplier dispatch')
+        return {
+          ...normalizeOrder(po, []),
+          requestNumber: po.requestNumber || trk?.requestNumber || '',
+          tracking: trackingText,
+        }
+      })
+
+    const mergedPos = [
+      ...localApprovedPos,
+      ...serverPos.filter((sp) => !localApprovedPos.some((lp) => lp.poNumber === sp.poNumber || (lp.requisitionId && sp.requisitionId && lp.requisitionId === sp.requisitionId))),
+    ]
+
+    return {
+      orders: mergedPos,
+      suppliers: [],
+      invoices: Array.isArray(invsData) ? invsData : [],
+    }
+  }
+
+  const [posData, suppliersData, invsData] = await Promise.all([
+    getPurchaseOrders().catch(() => null),
+    getSuppliers().catch(() => null),
+    getInvoices().catch(() => null),
+  ])
+  let currentSuppliers = initialSuppliers
+  if (Array.isArray(suppliersData) && suppliersData.length > 0) {
+    currentSuppliers = suppliersData.map(normalizeSupplier)
+  }
+
+  let localApprovedPos = []
+  try {
+    localApprovedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
+  } catch {
+    localApprovedPos = []
+  }
+
+  let serverPos = initialOrders
+  if (Array.isArray(posData) && posData.length > 0) {
+    serverPos = posData.map((po) => normalizeOrder(po, currentSuppliers))
+  }
+
+  const merged = [
+    ...localApprovedPos,
+    ...serverPos.filter((sp) => !localApprovedPos.some((lp) => lp.poNumber === sp.poNumber || (lp.requisitionId && sp.requisitionId && lp.requisitionId === sp.requisitionId))),
+  ]
+
+  return {
+    orders: merged,
+    suppliers: currentSuppliers,
+    invoices: Array.isArray(invsData) && invsData.length > 0 ? invsData : initialInvoices,
+  }
+}
+
+function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
+  const effectiveSession = session || (() => {
+    try { return JSON.parse(localStorage.getItem('eps-session')) } catch { return null }
+  })()
+  const role = normalizeRole(effectiveSession?.role)
+  const isEmployee = role === 'EMPLOYEE'
+  const userId = effectiveSession?.userId || effectiveSession?.id
+
+  const [activeTab, setActiveTab] = useState(() => (isEmployee && initialTab === 'SUPPLIERS' ? 'INVOICES' : initialTab))
+  const [orders, setOrders] = useState(() => (isEmployee ? [] : initialOrders))
+  const [suppliers, setSuppliers] = useState(() => (isEmployee ? [] : initialSuppliers))
+  const [invoices, setInvoices] = useState(() => (isEmployee ? [] : initialInvoices))
+  const [isLoading, setIsLoading] = useState(true)
   const [notice, setNotice] = useState('')
 
   // Payout Modal State
@@ -212,52 +303,36 @@ function AdminOrdersPage({ onNavigate }) {
     state: 'Karnataka',
   })
 
+  useEffect(() => {
+    let active = true
+    loadOrdersViewData({ isEmployee, userId })
+      .then((res) => {
+        if (!active) return
+        setOrders(res.orders)
+        setSuppliers(res.suppliers)
+        setInvoices(res.invoices)
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+    return () => { active = false }
+  }, [isEmployee, userId])
+
   const fetchData = async () => {
     setIsLoading(true)
     try {
-      const [posData, suppliersData, invsData] = await Promise.all([
-        getPurchaseOrders().catch(() => null),
-        getSuppliers().catch(() => null),
-        getInvoices().catch(() => null),
-      ])
-      let currentSuppliers = initialSuppliers
-      if (Array.isArray(suppliersData) && suppliersData.length > 0) {
-        currentSuppliers = suppliersData.map(normalizeSupplier)
-        setSuppliers(currentSuppliers)
-      }
-
-      let localApprovedPos = []
-      try {
-        localApprovedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
-      } catch {
-        localApprovedPos = []
-      }
-
-      let serverPos = initialOrders
-      if (Array.isArray(posData) && posData.length > 0) {
-        serverPos = posData.map((po) => normalizeOrder(po, currentSuppliers))
-      }
-
-      const merged = [
-        ...localApprovedPos,
-        ...serverPos.filter((sp) => !localApprovedPos.some((lp) => lp.poNumber === sp.poNumber || (lp.requisitionId && sp.requisitionId && lp.requisitionId === sp.requisitionId))),
-      ]
-      setOrders(merged)
-
-      if (Array.isArray(invsData) && invsData.length > 0) {
-        setInvoices(invsData)
-      }
+      const res = await loadOrdersViewData({ isEmployee, userId })
+      setOrders(res.orders)
+      setSuppliers(res.suppliers)
+      setInvoices(res.invoices)
     } finally {
       setIsLoading(false)
     }
   }
 
-  useEffect(() => {
-    fetchData()
-  }, [])
-
   // Start Payment Workflow
   const handleOpenPayment = (order) => {
+    if (isEmployee) return
     setSelectedOrderForPayment(order)
     setPaymentStep('CONFIG')
     setPaymentMethod('UPI')
@@ -296,6 +371,7 @@ function AdminOrdersPage({ onNavigate }) {
 
   // Execute Payout Confirmation
   const handleAuthorizePayout = async () => {
+    if (isEmployee) return
     const enteredMpin = mpinDigits.join('')
     if (enteredMpin.length < 4) {
       setErrorMessage('Please enter your complete 4-digit Admin MPIN.')
@@ -431,16 +507,20 @@ function AdminOrdersPage({ onNavigate }) {
       <div className="page-heading">
         <div>
           <div className="admin-badge-pill">
-            <ShieldCheck size={14} />
-            <span>Corporate Finance & Payouts Engine</span>
+            {isEmployee ? <Package size={14} /> : <ShieldCheck size={14} />}
+            <span>{isEmployee ? 'Order & Invoice Tracking' : 'Corporate Finance & Payouts Engine'}</span>
           </div>
-          <h1 style={{ marginTop: '8px' }}>Purchase Orders, Invoices & Supplier Payouts</h1>
+          <h1 style={{ marginTop: '8px' }}>
+            {isEmployee ? 'My Purchase Orders & Invoices' : 'Purchase Orders, Invoices & Supplier Payouts'}
+          </h1>
           <p>
-            Authorize vendor disbursements via instant UPI & Corporate Bank Gateway with Admin MPIN security.
+            {isEmployee
+              ? 'View purchase orders, shipment tracking, and vendor invoices linked to your requisitions.'
+              : 'Authorize vendor disbursements via instant UPI & Corporate Bank Gateway with Admin MPIN security.'}
           </p>
         </div>
         <div className="heading-actions">
-          {onNavigate && (
+          {!isEmployee && onNavigate && (
             <button className="primary-button" type="button" onClick={() => onNavigate('payment')}>
               <CreditCard size={15} /> Secure Checkout Screen
             </button>
@@ -448,9 +528,11 @@ function AdminOrdersPage({ onNavigate }) {
           <button className="quiet-button" type="button" onClick={fetchData} disabled={isLoading}>
             <RefreshCw size={15} className={isLoading ? 'spin-icon' : ''} /> Refresh
           </button>
-          <button className="secondary-button" type="button" onClick={() => setShowAddSupplierModal(true)}>
-            <Plus size={16} /> Add Supplier Bank/UPI
-          </button>
+          {!isEmployee && (
+            <button className="secondary-button" type="button" onClick={() => setShowAddSupplierModal(true)}>
+              <Plus size={16} /> Add Supplier Bank/UPI
+            </button>
+          )}
         </div>
       </div>
 
@@ -466,27 +548,48 @@ function AdminOrdersPage({ onNavigate }) {
       {/* Tab Switcher */}
       <div className="filter-row" style={{ alignItems: 'center' }}>
         <div className="tab-pill-group">
-          <button
-            className={`tab-pill ${activeTab === 'ORDERS' ? 'active' : ''}`}
-            type="button"
-            onClick={() => setActiveTab('ORDERS')}
-          >
-            <Package size={15} /> Purchase Orders ({orders.length})
-          </button>
-          <button
-            className={`tab-pill ${activeTab === 'SUPPLIERS' ? 'active' : ''}`}
-            type="button"
-            onClick={() => setActiveTab('SUPPLIERS')}
-          >
-            <Building2 size={15} /> Supplier Bank & UPI ({suppliers.length})
-          </button>
-          <button
-            className={`tab-pill ${activeTab === 'INVOICES' ? 'active' : ''}`}
-            type="button"
-            onClick={() => setActiveTab('INVOICES')}
-          >
-            <Layers size={15} /> Invoices & Billing ({invoices.length})
-          </button>
+          {isEmployee ? (
+            <>
+              <button
+                className={`tab-pill ${activeTab === 'INVOICES' ? 'active' : ''}`}
+                type="button"
+                onClick={() => setActiveTab('INVOICES')}
+              >
+                <Layers size={15} /> Invoices &amp; Receipts ({invoices.length})
+              </button>
+              <button
+                className={`tab-pill ${activeTab === 'ORDERS' ? 'active' : ''}`}
+                type="button"
+                onClick={() => setActiveTab('ORDERS')}
+              >
+                <Package size={15} /> Purchase Orders ({orders.length})
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className={`tab-pill ${activeTab === 'ORDERS' ? 'active' : ''}`}
+                type="button"
+                onClick={() => setActiveTab('ORDERS')}
+              >
+                <Package size={15} /> Purchase Orders ({orders.length})
+              </button>
+              <button
+                className={`tab-pill ${activeTab === 'SUPPLIERS' ? 'active' : ''}`}
+                type="button"
+                onClick={() => setActiveTab('SUPPLIERS')}
+              >
+                <Building2 size={15} /> Supplier Bank &amp; UPI ({suppliers.length})
+              </button>
+              <button
+                className={`tab-pill ${activeTab === 'INVOICES' ? 'active' : ''}`}
+                type="button"
+                onClick={() => setActiveTab('INVOICES')}
+              >
+                <Layers size={15} /> Invoices &amp; Billing ({invoices.length})
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -494,81 +597,95 @@ function AdminOrdersPage({ onNavigate }) {
       {activeTab === 'ORDERS' && (
         <section className="content-panel">
           <div className="verification-table">
-            <div className="v-table-head" style={{ gridTemplateColumns: '1.2fr 1.2fr 1fr 1.5fr 1fr 1.3fr' }}>
+            <div
+              className="v-table-head"
+              style={{ gridTemplateColumns: isEmployee ? '1.15fr 1.25fr 0.9fr 1.5fr 0.9fr' : '1.2fr 1.2fr 1fr 1.5fr 1fr 1.3fr' }}
+            >
               <span>PO Number</span>
-              <span>Supplier & Beneficiary</span>
+              <span>{isEmployee ? 'Supplier' : 'Supplier & Beneficiary'}</span>
               <span>Grand Total</span>
               <span>Shipment Logistics</span>
               <span>Status</span>
-              <span style={{ textAlign: 'right' }}>Admin Payout Action</span>
+              {!isEmployee && <span style={{ textAlign: 'right' }}>Admin Payout Action</span>}
             </div>
 
-            {orders.map((po) => {
-              const supplier = suppliers.find((s) => s.supplierId === (po.supplierId || 1)) || suppliers[0]
-              const isApproved = po.status === 'APPROVED'
-              const isPaid = po.status === 'PAID'
-              return (
-                <div
-                  className="v-table-row"
-                  key={po.poId || po.poNumber}
-                  style={{ gridTemplateColumns: '1.2fr 1.2fr 1fr 1.5fr 1fr 1.3fr' }}
-                >
-                  <div>
-                    <strong>{po.poNumber || `PO-2026-${po.poId}`}</strong>
-                    <small>Order Date: {po.orderDate || '2026-08-20'}</small>
-                  </div>
-                  <div>
-                    <strong>{po.supplierName || supplier.supplierName}</strong>
-                    <small style={{ color: '#71645C' }}>VPA: {supplier.upiVpa}</small>
-                  </div>
-                  <strong style={{ fontSize: '13px' }}>{money(po.grandTotal || po.totalAmount)}</strong>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#29221E' }}>
-                      <Truck size={14} style={{ color: '#A63F1B' }} />
-                      <span>{po.tracking || 'BlueDart · Express'}</span>
+            {orders.length === 0 ? (
+              <div className="catalog-loading">No purchase orders generated for your requisitions yet.</div>
+            ) : (
+              orders.map((po) => {
+                const supplier = suppliers.find((s) => s.supplierId === (po.supplierId || 1)) || suppliers[0] || null
+                const isApproved = po.status === 'APPROVED'
+                const isPaid = po.status === 'PAID'
+                const displayStatus = isEmployee && isPaid ? 'DELIVERED' : (po.status || 'SUBMITTED')
+                return (
+                  <div
+                    className="v-table-row"
+                    key={po.poId || po.poNumber}
+                    style={{ gridTemplateColumns: isEmployee ? '1.15fr 1.25fr 0.9fr 1.5fr 0.9fr' : '1.2fr 1.2fr 1fr 1.5fr 1fr 1.3fr' }}
+                  >
+                    <div>
+                      <strong>{po.poNumber || `PO-2026-${po.poId}`}</strong>
+                      <small>Order Date: {po.orderDate || '2026-08-20'}</small>
                     </div>
-                  </div>
-                  <div>
-                    <StatusBadge status={po.status || 'SUBMITTED'} />
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    {isApproved ? (
-                      <button
-                        className="primary-button sm-button payout-btn"
-                        type="button"
-                        onClick={() => handleOpenPayment(po)}
-                      >
-                        <CreditCard size={13} /> Disburse Payout
-                      </button>
-                    ) : isPaid ? (
-                      <span className="paid-tag">
-                        <Check size={12} /> Settled via UPI
-                      </span>
-                    ) : (
-                      <button
-                        className="quiet-button sm-button"
-                        type="button"
-                        onClick={() => {
-                          updatePurchaseOrderStatus(po.poId, 'APPROVED')
-                          setOrders((curr) =>
-                            curr.map((p) => (p.poId === po.poId ? { ...p, status: 'APPROVED' } : p))
-                          )
-                          setNotice(`PO #${po.poId} approved. You can now disburse payment with Admin MPIN.`)
-                        }}
-                      >
-                        Approve PO
-                      </button>
+                    <div>
+                      <strong>{po.supplierName || supplier?.supplierName || 'Approved Vendor'}</strong>
+                      <small style={{ color: '#71645C' }}>
+                        {isEmployee
+                          ? (po.requestNumber ? `Req: ${po.requestNumber}` : po.category)
+                          : `VPA: ${supplier?.upiVpa || '-'}`}
+                      </small>
+                    </div>
+                    <strong style={{ fontSize: '13px' }}>{money(po.grandTotal || po.totalAmount)}</strong>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#29221E' }}>
+                        <Truck size={14} style={{ color: '#A63F1B' }} />
+                        <span>{po.tracking || 'BlueDart · Express'}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <StatusBadge status={displayStatus} />
+                    </div>
+                    {!isEmployee && (
+                      <div style={{ textAlign: 'right' }}>
+                        {isApproved ? (
+                          <button
+                            className="primary-button sm-button payout-btn"
+                            type="button"
+                            onClick={() => handleOpenPayment(po)}
+                          >
+                            <CreditCard size={13} /> Disburse Payout
+                          </button>
+                        ) : isPaid ? (
+                          <span className="paid-tag">
+                            <Check size={12} /> Settled via UPI
+                          </span>
+                        ) : (
+                          <button
+                            className="quiet-button sm-button"
+                            type="button"
+                            onClick={() => {
+                              updatePurchaseOrderStatus(po.poId, 'APPROVED')
+                              setOrders((curr) =>
+                                curr.map((p) => (p.poId === po.poId ? { ...p, status: 'APPROVED' } : p))
+                              )
+                              setNotice(`PO #${po.poId} approved. You can now disburse payment with Admin MPIN.`)
+                            }}
+                          >
+                            Approve PO
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                </div>
-              )
-            })}
+                )
+              })
+            )}
           </div>
         </section>
       )}
 
       {/* 2. SUPPLIER BANK & UPI DIRECTORY TAB */}
-      {activeTab === 'SUPPLIERS' && (
+      {!isEmployee && activeTab === 'SUPPLIERS' && (
         <section className="content-panel">
           <div className="panel-heading">
             <div>
@@ -640,35 +757,39 @@ function AdminOrdersPage({ onNavigate }) {
               <span style={{ textAlign: 'right' }}>Download File</span>
             </div>
 
-            {invoices.map((inv) => (
-              <div
-                className="v-table-row"
-                key={inv.invoiceId || inv.invoiceNumber}
-                style={{ gridTemplateColumns: '1.2fr 1.2fr 1fr 1fr 1.2fr' }}
-              >
-                <div>
-                  <strong>{inv.invoiceNumber || `INV-2026-${inv.invoiceId}`}</strong>
-                  <small>ID: #{inv.invoiceId}</small>
+            {invoices.length === 0 ? (
+              <div className="catalog-loading">No vendor invoices linked to your requisitions yet.</div>
+            ) : (
+              invoices.map((inv) => (
+                <div
+                  className="v-table-row"
+                  key={inv.invoiceId || inv.invoiceNumber}
+                  style={{ gridTemplateColumns: '1.2fr 1.2fr 1fr 1fr 1.2fr' }}
+                >
+                  <div>
+                    <strong>{inv.invoiceNumber || `INV-2026-${inv.invoiceId}`}</strong>
+                    <small>ID: #{inv.invoiceId}</small>
+                  </div>
+                  <div>
+                    <strong>{inv.supplierName || `Supplier #${inv.supplierId || 1}`}</strong>
+                    <small>Linked {inv.poNumber || `PO #${inv.purchaseOrderId || 1}`}</small>
+                  </div>
+                  <span style={{ fontSize: '12.5px', color: '#71645C' }}>
+                    {inv.invoiceDate || '2026-08-25'}
+                  </span>
+                  <strong>{money(inv.totalAmount || inv.subtotal)}</strong>
+                  <div style={{ textAlign: 'right' }}>
+                    <button
+                      className="quiet-button sm-button"
+                      type="button"
+                      onClick={() => handleDownloadInvoice(inv.invoiceId)}
+                    >
+                      <Download size={13} /> Download CSV
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <strong>{inv.supplierName || `Supplier #${inv.supplierId || 1}`}</strong>
-                  <small>Linked {inv.poNumber || `PO #${inv.purchaseOrderId || 1}`}</small>
-                </div>
-                <span style={{ fontSize: '12.5px', color: '#71645C' }}>
-                  {inv.invoiceDate || '2026-08-25'}
-                </span>
-                <strong>{money(inv.totalAmount || inv.subtotal)}</strong>
-                <div style={{ textAlign: 'right' }}>
-                  <button
-                    className="quiet-button sm-button"
-                    type="button"
-                    onClick={() => handleDownloadInvoice(inv.invoiceId)}
-                  >
-                    <Download size={13} /> Download CSV
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
       )}
@@ -676,7 +797,7 @@ function AdminOrdersPage({ onNavigate }) {
       {/* ========================================================================= */}
       {/* INTERACTIVE ADMIN MPIN & SUPPLIER PAYOUT MODAL                           */}
       {/* ========================================================================= */}
-      {selectedOrderForPayment && (
+      {!isEmployee && selectedOrderForPayment && (
         <div className="modal-backdrop">
           <div className="modal-dialog payout-modal-dialog">
             <div className="modal-header">
@@ -1110,7 +1231,7 @@ function AdminOrdersPage({ onNavigate }) {
       {/* ========================================================================= */}
       {/* ADD SUPPLIER MODAL                                                        */}
       {/* ========================================================================= */}
-      {showAddSupplierModal && (
+      {!isEmployee && showAddSupplierModal && (
         <div className="modal-backdrop">
           <div className="modal-dialog">
             <div className="modal-header">

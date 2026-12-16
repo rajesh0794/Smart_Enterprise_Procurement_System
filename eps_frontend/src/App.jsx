@@ -31,8 +31,14 @@ import ProductVerificationPage from './features/admin/ProductVerificationPage'
 import AdminReportsPage from './features/admin/AdminReportsPage'
 import AdminApprovalsPage from './features/admin/AdminApprovalsPage'
 import AdminOrdersPage from './features/admin/AdminOrdersPage'
-import SecureCheckoutPage, { getSupplierByCategoryAndItem } from './features/admin/SecureCheckoutPage'
+import SecureCheckoutPage from './features/admin/SecureCheckoutPage'
 import SupplierOperationsPage from './features/admin/SupplierOperationsPage'
+import {
+  AdminConfigPage,
+  AdminHealthPage,
+  AdminSecurityPage,
+  AdminUsersPage,
+} from './features/admin/AdminControlPages'
 import {
   AuditorDashboardPage,
   FinanceDashboardPage,
@@ -47,7 +53,6 @@ import { getRoleMeta, normalizeRole } from './config/roles'
 import {
   checkApiHealth,
   createPurchaseRequisition,
-  createPurchaseRequisitionItem,
   getApiBaseUrl,
   getCatalog,
   getDepartments,
@@ -61,13 +66,8 @@ import {
   markNotificationRead,
   subscribeToLiveNotifications,
   updatePurchaseRequisitionStatus,
+  uploadStorageFile,
 } from './services/authApi'
-
-const initialRequests = [
-  { requestId: 'REQ-2026-014', title: 'Team laptops', department: 'Engineering', category: 'IT equipment', requiredDate: '2026-09-10', priority: 'HIGH', status: 'PENDING_APPROVAL', amount: 300000, submitted: 'Today' },
-  { requestId: 'REQ-2026-013', title: 'Design software seats', department: 'Product', category: 'Software', requiredDate: '2026-09-05', priority: 'NORMAL', status: 'APPROVED', amount: 184500, submitted: 'Yesterday' },
-  { requestId: 'REQ-2026-012', title: 'Ergonomic workstations', department: 'People', category: 'Office supplies', requiredDate: '2026-08-30', priority: 'NORMAL', status: 'REJECTED', amount: 72000, submitted: '18 Aug 2026' },
-]
 
 const money = (value) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -76,16 +76,19 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
 }).format(value)
 
 const normalizeRequest = (request) => {
-  const reqId = request.requestId || request.requestNumber || `REQ-${request.id || 'unknown'}`
+  const reqId = request.requestNumber || request.requestId || `PR-${request.id || 'unknown'}`
+  const backendId = typeof request.requestId === 'number' ? request.requestId : request.backendId
   const rawRemarks = request.remarks || ''
   const splitRemarks = rawRemarks.includes(':') ? rawRemarks.split(':')[1]?.trim() : rawRemarks
-  const title = request.title || splitRemarks || (request.items?.[0]?.remarks) || (request.items?.[0]?.productName) || 'Purchase requisition'
+  const title = request.title || splitRemarks || (request.items?.[0]?.productName) || (request.items?.[0]?.remarks) || 'Purchase requisition'
   const department = request.department || request.departmentName || `Department ${request.departmentId || '-'}`
-  const amount = Number(request.amount || request.totalAmount || 0)
+  const amount = Number(request.totalAmount || request.amount || 0)
   const submitted = request.submitted || (request.requestDate ? request.requestDate : 'Recently')
 
   return {
     ...request,
+    backendId,
+    rawId: backendId,
     requestId: reqId,
     requestNumber: request.requestNumber || reqId,
     title,
@@ -166,20 +169,29 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   const [form, setForm] = useState({
     title: '',
     productId: '',
-    department: 'Information Technology',
+    department: 'Engineering',
     departmentId: '',
+    costCenter: 'CC-ENG-401',
     category: 'Laptops',
     requiredDate: '',
     priority: 'NORMAL',
     quantity: 1,
     unitPrice: 0,
+    justification: '',
     remarks: '',
+    quotationFileKey: '',
+    quotationFileName: '',
+    secondQuotationKey: '',
+    secondQuotationName: '',
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  const total = Number(form.quantity || 0) * Number(form.unitPrice || 0)
+  const subtotal = Number(form.quantity || 0) * Number(form.unitPrice || 0)
+  const gstAmount = Math.round(subtotal * 0.18)
+  const total = subtotal + gstAmount
+  const requiresSecondQuote = total > 500000
   const normalizeCategory = (value) => String(value || '').trim().toLowerCase().replace(/s$/, '')
   const displayCategoryName = (categoryName) => normalizeCategory(categoryName) === 'laptop' ? 'Laptops' : categoryName
   const selectedCategory = categories.find((category) => normalizeCategory(category.categoryName) === normalizeCategory(form.category))
@@ -196,6 +208,14 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   })
 
   useEffect(() => {
+    let prefill = null
+    try {
+      prefill = JSON.parse(localStorage.getItem('eps-raise-prefill') || 'null')
+      localStorage.removeItem('eps-raise-prefill')
+    } catch {
+      prefill = null
+    }
+
     getDepartments()
       .then((departmentList) => {
         const activeDepartments = Array.isArray(departmentList)
@@ -204,12 +224,16 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         setDepartments(activeDepartments)
         if (activeDepartments.length > 0) {
           setForm((current) => {
-            const match = activeDepartments.find((d) => String(d.departmentName).toLowerCase() === String(current.department).toLowerCase())
+            const match = activeDepartments.find((d) =>
+              (session?.departmentId && String(d.departmentId) === String(session.departmentId)) ||
+              String(d.departmentName).toLowerCase() === String(current.department).toLowerCase()
+            )
             const selected = match || activeDepartments[0]
             return {
               ...current,
               department: selected.departmentName,
               departmentId: selected.departmentId,
+              costCenter: selected.costCenter || current.costCenter,
             }
           })
         }
@@ -236,13 +260,16 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         setProducts(liveProducts)
 
         setForm((current) => {
-          const cat = liveCategories.find((c) => normalizeCategory(c.categoryName) === normalizeCategory(current.category)) || liveCategories[0]
-          const catName = cat?.categoryName || ''
+          const prefillProd = prefill?.productId ? liveProducts.find((p) => String(p.productId) === String(prefill.productId)) : null
+          const cat = prefillProd
+            ? liveCategories.find((c) => String(c.categoryId) === String(prefillProd.categoryId))
+            : (liveCategories.find((c) => normalizeCategory(c.categoryName) === normalizeCategory(current.category)) || liveCategories[0])
+          const catName = cat?.categoryName || current.category
           const matchingProducts = liveProducts.filter((p) => {
             if (cat?.categoryId != null && p.categoryId != null) return String(p.categoryId) === String(cat.categoryId)
             return normalizeCategory(p.categoryName) === normalizeCategory(catName)
           })
-          const firstProd = matchingProducts[0] || liveProducts[0]
+          const firstProd = prefillProd || matchingProducts[0] || liveProducts[0]
           return {
             ...current,
             category: catName,
@@ -253,9 +280,9 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
           }
         })
       })
-      .catch(() => setError('Sample catalog loaded offline — start backend API on port 8080 for database persistence.'))
+      .catch(() => setError('Unable to load catalog from backend API.'))
       .finally(() => setIsLoadingProducts(false))
-  }, [defaultRequiredDate])
+  }, [defaultRequiredDate, session?.departmentId])
 
   const update = (event) => {
     const { name, value } = event.target
@@ -291,80 +318,94 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         ...current,
         department: selected?.departmentName || value,
         departmentId: selected?.departmentId || current.departmentId,
+        costCenter: selected?.costCenter || current.costCenter,
       }))
       return
     }
     setForm((current) => ({ ...current, [name]: value }))
   }
 
-  const submit = async (event) => {
-    event.preventDefault()
+  const handleQuotationUpload = async (e, slot = 'primary') => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const key = `quotations/${Date.now()}-${file.name}`
+    try {
+      await uploadStorageFile(key, `Quotation PDF ${file.name}`, 'application/pdf')
+    } catch {
+      // metadata captured cleanly
+    }
+    if (slot === 'primary') {
+      setForm((cur) => ({ ...cur, quotationFileKey: key, quotationFileName: file.name }))
+    } else {
+      setForm((cur) => ({ ...cur, secondQuotationKey: key, secondQuotationName: file.name }))
+    }
+  }
+
+  const submit = async (event, saveAsDraft = false) => {
+    event?.preventDefault()
+    if (!saveAsDraft && requiresSecondQuote && !form.secondQuotationName) {
+      setError('Requisitions above ₹5,00,000 require a mandatory second quotation PDF.')
+      return
+    }
     setIsSubmitting(true)
     setError('')
-    const isAdmin = session?.role === 'ADMIN'
     const chosenDept = departments.find((d) => String(d.departmentId) === String(form.departmentId)) || selectedDepartment || departments[0]
     const chosenProduct = products.find((p) => String(p.productId) === String(form.productId))
     const prodTitle = form.title || chosenProduct?.productName || 'Purchase requisition item'
 
     const requestPayload = {
-      requestedById: Number(session?.userId) || (isAdmin ? 5 : 7),
+      requestedById: Number(session?.userId),
       departmentId: Number(chosenDept?.departmentId) || 1,
-      departmentName: chosenDept?.departmentName || form.department || 'Procurement',
+      departmentName: chosenDept?.departmentName || form.department,
+      costCenter: form.costCenter || chosenDept?.costCenter || 'CC-ENG-401',
       requestDate: new Date().toISOString().slice(0, 10),
       requiredDate: form.requiredDate || defaultRequiredDate,
       priority: form.priority || 'NORMAL',
-      status: isAdmin ? 'APPROVED' : 'PENDING_APPROVAL',
-      remarks: `${form.category || 'General'}: ${form.remarks || prodTitle}`,
+      urgency: form.priority || 'NORMAL',
+      isDraft: saveAsDraft,
+      status: saveAsDraft ? 'DRAFT' : 'PENDING_APPROVAL',
+      taxAmount: gstAmount,
+      totalAmount: total,
+      justification: form.justification || form.remarks,
+      remarks: `${form.category || 'General'}: ${prodTitle} — ${form.justification || form.remarks}`,
+      quotationFileKey: form.quotationFileKey || null,
+      quotationFileName: form.quotationFileName || null,
+      secondQuotationKey: form.secondQuotationKey || null,
+      secondQuotationName: form.secondQuotationName || null,
+      items: form.productId ? [{
+        productId: Number(form.productId),
+        quantity: Number(form.quantity || 1),
+        estimatedPrice: Number(form.unitPrice || 0),
+        remarks: `${prodTitle} × ${form.quantity}`,
+      }] : [],
     }
 
     try {
       const savedRequest = await createPurchaseRequisition(requestPayload)
-      if (form.productId && savedRequest?.requestId) {
-        try {
-          await createPurchaseRequisitionItem({
-            purchaseRequisitionId: savedRequest.requestId,
-            productId: Number(form.productId),
-            quantity: Number(form.quantity || 1),
-            remarks: form.remarks || prodTitle,
-          })
-        } catch (itemErr) {
-          console.warn('Item creation warning:', itemErr)
-        }
-      }
-
-      const matchedSupplier = getSupplierByCategoryAndItem(form.category, prodTitle)
-
       const fullNormalized = normalizeRequest({
         ...savedRequest,
         title: prodTitle,
         category: form.category,
-        supplierName: matchedSupplier.supplierName,
-        supplierId: matchedSupplier.supplierId,
         amount: total,
         department: chosenDept?.departmentName || form.department,
         submitted: 'Just now',
       })
 
-      // Fire confetti celebration!
-      triggerConfetti()
-
+      if (!saveAsDraft) triggerConfetti()
       onSubmitted(fullNormalized)
-      setSubmittedModal(fullNormalized)
-      setNotice(
-        isAdmin
-          ? `${savedRequest.requestNumber || `REQ-${savedRequest.requestId}`} created and auto-approved with Administrator priority.`
-          : `${savedRequest.requestNumber || `REQ-${savedRequest.requestId}`} submitted to database and queued for Admin approval.`
-      )
-      setForm((cur) => ({ ...cur, remarks: '', quantity: 1 }))
+      if (!saveAsDraft) setSubmittedModal(fullNormalized)
+      setNotice(saveAsDraft
+        ? `${savedRequest.requestNumber} saved as draft.`
+        : `${savedRequest.requestNumber} submitted to Manager Anita Rao for Level 1 review.`)
+      setForm((cur) => ({ ...cur, justification: '', remarks: '', quantity: 1, quotationFileKey: '', quotationFileName: '', secondQuotationKey: '', secondQuotationName: '' }))
     } catch (requestError) {
-      console.error('Submit failed:', requestError)
-      setError(requestError.response?.data?.message || 'The request could not be saved to backend. Please check connection and try again.')
+      setError(requestError.response?.data?.message || 'The request could not be saved to backend.')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const liveMatchedSupplier = getSupplierByCategoryAndItem(form.category, form.title)
+  const chosenProductObj = products.find((p) => String(p.productId) === String(form.productId))
 
   return (
     <>
@@ -427,15 +468,18 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
                 </select>
               </label>
 
-              {/* Fixed Supplier Preview Badge */}
+              {/* Vendor Preview Badge */}
               <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', background: '#FFF4E0', border: '1px solid #F2CFA0', borderRadius: '12px', fontSize: '13px', color: '#29221E' }}>
                 <Building2 size={18} style={{ color: '#A63F1B', flexShrink: 0 }} />
                 <div>
-                  <span>Fixed Supplier for <strong>{form.category || 'this item'}</strong>: <strong>{liveMatchedSupplier.supplierName}</strong> ({liveMatchedSupplier.category}) · Rating: <strong>{liveMatchedSupplier.rating}★</strong></span>
-                  <small style={{ display: 'block', color: '#71645C', fontSize: '12px', marginTop: '2px' }}>Beneficiary: {liveMatchedSupplier.beneficiaryName} · VPA: {liveMatchedSupplier.upiVpa}</small>
+                  <span>Catalog Vendor: <strong>{chosenProductObj?.supplierName || 'Approved Supplier'}</strong> · Cost Center: <strong>{form.costCenter}</strong></span>
                 </div>
               </div>
 
+              <label>
+                Cost center
+                <input name="costCenter" value={form.costCenter} onChange={update} required />
+              </label>
               <label>
                 Required by
                 <input name="requiredDate" type="date" value={form.requiredDate} onChange={update} required />
@@ -449,16 +493,28 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
                 </select>
               </label>
               <label className="wide">
-                Reason and justification
+                Business justification
                 <textarea
-                  name="remarks"
-                  value={form.remarks}
+                  name="justification"
+                  value={form.justification}
                   onChange={update}
-                  placeholder="What outcome will this purchase support?"
-                  rows="4"
+                  placeholder="e.g., New hires joining Jan 2027"
+                  rows="3"
                   required
                 />
               </label>
+              <label>
+                Quotation PDF (S3 Storage)
+                <input type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'primary')} />
+                {form.quotationFileName && <small style={{ color: '#15803D' }}>Attached: {form.quotationFileName}</small>}
+              </label>
+              {requiresSecondQuote && (
+                <label>
+                  Second Quotation PDF (Mandatory &gt; ₹5,00,000)
+                  <input type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'second')} required />
+                  {form.secondQuotationName && <small style={{ color: '#15803D' }}>Attached: {form.secondQuotationName}</small>}
+                </label>
+              )}
             </div>
           </section>
 
@@ -486,7 +542,7 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
               </label>
             </div>
             <div className="total-line">
-              <span>Estimated total</span>
+              <span>Subtotal ({money(subtotal)}) + 18% GST ({money(gstAmount)})</span>
               <strong>{money(total)}</strong>
             </div>
           </section>
@@ -495,23 +551,23 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         <aside className="form-summary">
           <p className="eyebrow">Ready to submit?</p>
           <h2>Approval snapshot</h2>
-          <p>Your request will be routed through the EPS multi-tier authorization pipeline.</p>
+          <p>Your request will be routed through Manager → Finance → Procurement Head.</p>
           <div className="summary-list">
             <span>
               <FileText size={15} /> Requester<strong>{session?.fullName || 'You'}</strong>
             </span>
             <span>
-              <ShieldCheck size={15} /> First reviewer<strong>{session?.role === 'ADMIN' ? 'Admin Direct' : 'Manager'}</strong>
+              <ShieldCheck size={15} /> First reviewer<strong>Manager (L1)</strong>
             </span>
             <span>
-              <Package size={15} /> Estimated total<strong>{money(total)}</strong>
+              <Package size={15} /> Grand total (incl. GST)<strong>{money(total)}</strong>
             </span>
           </div>
           <button className="primary-button full" type="submit" disabled={isSubmitting || total <= 0}>
             {isSubmitting ? 'Submitting...' : 'Submit requisition'}
             <ArrowRight size={17} />
           </button>
-          <button className="secondary-button full" type="button" onClick={() => onNavigate('dashboard')}>
+          <button className="secondary-button full" type="button" disabled={isSubmitting} onClick={() => submit(null, true)}>
             Save as draft
           </button>
         </aside>
@@ -554,9 +610,9 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
             <div className="celebration-approval-notice">
               <ShieldCheck size={20} style={{ flexShrink: 0, marginTop: '2px', color: '#A63F1B' }} />
               <div>
-                <strong>Awaiting Administrator Approval</strong>
+                <strong>Awaiting Level 1 Manager Review</strong>
                 <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#71645C' }}>
-                  Your request (ID: <strong>{submittedModal.requestNumber || submittedModal.requestId}</strong>) is currently in the review queue. Please wait until the Admin approves it to proceed to purchase order & payment disbursement.
+                  Your request (ID: <strong>{submittedModal.requestNumber || submittedModal.requestId}</strong>) has entered the 3-tier pipeline: Manager (L1) → Finance Budget Reserve (L2) → Procurement Head (L3).
                 </p>
               </div>
             </div>
@@ -659,14 +715,18 @@ function RequestsPage({ requests, isLoading, onNavigate, isAdmin, session, onRef
   )
 }
 
-function NotificationsView({ notifications = [], onMarkRead, onMarkAllRead, onInspect }) {
+function NotificationsView({ notifications = [], onMarkRead, onMarkAllRead, onInspect, isEmployee = false }) {
   const unreadTotal = notifications.filter((n) => !n.isRead).length
   return (
     <>
       <PageHeader
         eyebrow="Activity & Alerts"
         title="Notification Center"
-        description="Real-time requisition updates, SLA warnings, goods receipts, and payout settlements."
+        description={
+          isEmployee
+            ? 'Real-time requisition updates, approval stages, shipment alerts, and goods receipts.'
+            : 'Real-time requisition updates, SLA warnings, goods receipts, and payout settlements.'
+        }
         action={
           unreadTotal > 0 ? (
             <button type="button" className="quiet-button" onClick={onMarkAllRead}>
@@ -680,7 +740,11 @@ function NotificationsView({ notifications = [], onMarkRead, onMarkAllRead, onIn
           <div className="empty-inline-state">
             <Bell size={22} />
             <strong>You are all caught up</strong>
-            <p>New approval transitions, invoice matches, and outbox dispatches will appear here automatically.</p>
+            <p>
+              {isEmployee
+                ? 'New approval transitions and shipment updates will appear here automatically.'
+                : 'New approval transitions, invoice matches, and outbox dispatches will appear here automatically.'}
+            </p>
           </div>
         ) : (
           <div className="quick-reorder-list">
@@ -713,9 +777,21 @@ function NotificationsView({ notifications = [], onMarkRead, onMarkAllRead, onIn
   )
 }
 
+const EMPLOYEE_ALLOWED_VIEWS = [
+  'dashboard',
+  'catalog',
+  'raise',
+  'raise-request',
+  'requests',
+  'invoices',
+  'purchase-orders',
+  'notifications-view',
+]
+
 function Workspace({ session, onLogout }) {
   const role = normalizeRole(session?.role)
   const roleMeta = getRoleMeta(role)
+  const isEmployee = role === 'EMPLOYEE'
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
   const isSupplier = role === 'SUPPLIER'
   const canApproveAll = isAdmin || role === 'MANAGER' || role === 'PROCUREMENT_HEAD' || role === 'FINANCE' || role === 'AUDITOR'
@@ -729,12 +805,15 @@ function Workspace({ session, onLogout }) {
     const pathname = window.location.pathname.replace(/^\//, '').trim()
     const storedView = localStorage.getItem('eps-active-view')
     const candidate = urlView || (pathname && pathname !== '/' ? pathname : '') || storedView
-    const validNavIds = [
-      ...flatNavItems.map((n) => n.id),
-      'payment', 'purchase-orders', 'approvals', 'product-verification', 'reports', 'raise', 'requests', 'dashboard',
-      'admin-dashboard', 'manager-dashboard', 'finance-dashboard', 'head-dashboard', 'warehouse-dashboard', 'auditor-dashboard',
-      'notifications-view', 'invoices', 'raise-request', 'admin-approvals', 'admin-products', 'admin-payments', 'admin-reports',
-    ]
+    const validNavIds = isEmployee
+      ? EMPLOYEE_ALLOWED_VIEWS
+      : [
+          ...flatNavItems.map((n) => n.id),
+          'payment', 'purchase-orders', 'approvals', 'product-verification', 'reports', 'raise', 'requests', 'dashboard',
+          'admin-dashboard', 'admin-users', 'admin-security', 'admin-config', 'admin-health',
+          'manager-dashboard', 'finance-dashboard', 'head-dashboard', 'warehouse-dashboard', 'auditor-dashboard',
+          'notifications-view', 'invoices', 'raise-request', 'admin-approvals', 'admin-products', 'admin-categories', 'admin-payments', 'admin-reports',
+        ]
     if (candidate && validNavIds.includes(candidate)) {
       return candidate
     }
@@ -755,14 +834,7 @@ function Workspace({ session, onLogout }) {
   const [apiHealth, setApiHealth] = useState({ status: 'checking', url: getApiBaseUrl() })
   const notifAnchorRef = useRef(null)
 
-  const [requests, setRequests] = useState(() => {
-    try {
-      const storedRequests = JSON.parse(localStorage.getItem(requestStorageKey)) || JSON.parse(localStorage.getItem('eps-requests')) || []
-      return [...initialRequests, ...storedRequests]
-    } catch {
-      return initialRequests
-    }
-  })
+  const [requests, setRequests] = useState([])
   const [isLoadingRequests, setIsLoadingRequests] = useState(!isSupplier)
 
   const showToast = (msg) => {
@@ -901,31 +973,15 @@ function Workspace({ session, onLogout }) {
           const apiRequests = reqData.map((rawReq) => {
             const reqItems = itemsByReqId.get(rawReq.requestId) || []
             const itemTotal = reqItems.reduce((sum, it) => sum + (Number(it.estimatedPrice || 0) * Number(it.quantity || 1)), 0)
-            const itemTitle = reqItems[0]?.remarks || rawReq.remarks?.split(':')[1]?.trim() || rawReq.remarks
+            const itemTitle = rawReq.items?.[0]?.productName || reqItems[0]?.remarks || rawReq.remarks?.split(':')[1]?.trim() || rawReq.remarks
             return normalizeRequest({
               ...rawReq,
-              amount: rawReq.amount || (itemTotal > 0 ? itemTotal : 0),
+              amount: rawReq.totalAmount || rawReq.amount || (itemTotal > 0 ? itemTotal : 0),
               title: rawReq.title || itemTitle,
             })
           })
 
-          let cachedRequests = []
-          try {
-            cachedRequests = JSON.parse(localStorage.getItem(requestStorageKey)) || []
-          } catch {
-            // ignore malformed cache
-          }
-
-          const apiRequestIds = new Set(apiRequests.map((request) => String(request.requestId)))
-          const mergedRequests = [
-            ...apiRequests,
-            ...cachedRequests.filter((request) => !apiRequestIds.has(String(normalizeRequest(request).requestId))),
-          ]
-          setRequests(mergedRequests.length ? mergedRequests : initialRequests)
-          localStorage.setItem(
-            requestStorageKey,
-            JSON.stringify(mergedRequests.filter((item) => !initialRequests.some((seed) => seed.requestId === item.requestId)))
-          )
+          setRequests(apiRequests)
         }
       })
       .catch(() => {})
@@ -939,10 +995,11 @@ function Workspace({ session, onLogout }) {
   }, [session?.accessToken, session?.token, session?.userId, isSupplier, canApproveAll, requestStorageKey, reloadTick])
 
   const navigate = (view) => {
-    setActiveView(view)
-    localStorage.setItem('eps-active-view', view)
+    const targetView = isEmployee && !EMPLOYEE_ALLOWED_VIEWS.includes(view) ? defaultView : view
+    setActiveView(targetView)
+    localStorage.setItem('eps-active-view', targetView)
     const url = new URL(window.location.href)
-    url.searchParams.set('view', view)
+    url.searchParams.set('view', targetView)
     window.history.replaceState({}, '', url)
     setMobileOpen(false)
     setNotifOpen(false)
@@ -1011,43 +1068,33 @@ function Workspace({ session, onLogout }) {
   }
 
   const addRequest = (request) => {
-    setRequests((current) => {
-      const next = [request, ...current]
-      localStorage.setItem(
-        requestStorageKey,
-        JSON.stringify(next.filter((item) => !initialRequests.some((seed) => seed.requestId === item.requestId)))
-      )
-      return next
-    })
-    showToast(`Requisition ${request.requestId || ''} submitted successfully`)
+    setRequests((current) => [request, ...current])
+    showToast(`Requisition ${request.requestId || ''} saved`)
   }
 
-  const updateRequestStatus = async (requestId, newStatus) => {
-    const updated = await updatePurchaseRequisitionStatus(requestId, newStatus, session?.userId)
-    setRequests((current) => {
-      const next = current.map((r) => (String(r.requestId) === String(requestId) ? normalizeRequest({ ...r, ...updated }) : r))
-      localStorage.setItem(
-        requestStorageKey,
-        JSON.stringify(next.filter((item) => !initialRequests.some((seed) => seed.requestId === item.requestId)))
-      )
-      return next
-    })
-    showToast(`Requisition ${requestId} marked ${newStatus}`)
+  const updateRequestStatus = async (reqOrId, newStatus, comments = '') => {
+    const idNum = typeof reqOrId === 'object' ? (reqOrId.backendId || reqOrId.rawId || reqOrId.requestId) : reqOrId
+    const updated = await updatePurchaseRequisitionStatus(idNum, newStatus, session?.userId, comments)
+    setRequests((current) =>
+      current.map((r) => (String(r.backendId || r.requestId) === String(idNum) ? normalizeRequest({ ...r, ...updated }) : r))
+    )
+    showToast(`Requisition ${updated.requestNumber || idNum} marked ${newStatus}`)
   }
 
   const badgeCounts = useMemo(() => {
-    const pendingCount = requests.filter((r) => r.status === 'PENDING_APPROVAL').length
+    const pendingCount = requests.filter((r) => r.status === 'PENDING_APPROVAL' || r.status === 'IN_REVIEW').length
     return {
       unreadNotifications: unreadCount,
       pendingRequests: pendingCount,
       pendingApprovals: pendingCount,
-      unverifiedProducts: 2,
+      unverifiedProducts: 0,
     }
   }, [requests, unreadCount])
 
   const view = useMemo(() => {
     const approvalsEl = (
       <AdminApprovalsPage
+        session={session}
         requests={requests}
         onUpdateRequestStatus={updateRequestStatus}
         onNavigate={navigate}
@@ -1062,11 +1109,31 @@ function Workspace({ session, onLogout }) {
     )
     const reportsEl = <AdminReportsPage />
     const productsEl = <ProductVerificationPage onNavigate={navigate} />
-    const ordersEl = <AdminOrdersPage onNavigate={navigate} />
-    const paymentsEl = <SecureCheckoutPage onNavigate={navigate} />
+    const dashboardEl = (
+      <DashboardPage
+        session={session}
+        requests={requests}
+        onNavigate={navigate}
+        onRefreshRequests={() => setReloadTick((t) => t + 1)}
+        onToast={showToast}
+      />
+    )
+    const ordersEl = (
+      <AdminOrdersPage
+        key={isEmployee ? `emp-${activeView}` : 'orders'}
+        session={session}
+        initialTab={isEmployee && activeView === 'invoices' ? 'INVOICES' : 'ORDERS'}
+        onNavigate={navigate}
+      />
+    )
+    const paymentsEl = isEmployee ? dashboardEl : <SecureCheckoutPage onNavigate={navigate} />
 
     const views = {
       'admin-dashboard': <AdminDashboardPage session={session} requests={requests} onNavigate={navigate} />,
+      'admin-users': <AdminUsersPage />,
+      'admin-security': <AdminSecurityPage />,
+      'admin-config': <AdminConfigPage />,
+      'admin-health': <AdminHealthPage />,
       'manager-dashboard': <ManagerDashboardPage session={session} requests={requests} onNavigate={navigate} />,
       'finance-dashboard': <FinanceDashboardPage session={session} onNavigate={navigate} />,
       'head-dashboard': <ProcurementHeadDashboardPage session={session} requests={requests} onNavigate={navigate} />,
@@ -1074,19 +1141,12 @@ function Workspace({ session, onLogout }) {
       'auditor-dashboard': <AuditorDashboardPage session={session} onNavigate={navigate} />,
       'product-verification': productsEl,
       'admin-products': productsEl,
+      'admin-categories': productsEl,
       reports: reportsEl,
       'admin-reports': reportsEl,
       approvals: approvalsEl,
       'admin-approvals': approvalsEl,
-      dashboard: (
-        <DashboardPage
-          session={session}
-          requests={requests}
-          onNavigate={navigate}
-          onRefreshRequests={() => setReloadTick((t) => t + 1)}
-          onToast={showToast}
-        />
-      ),
+      dashboard: dashboardEl,
       raise: !isAdmin ? raiseEl : <AdminDashboardPage session={session} requests={requests} onNavigate={navigate} />,
       'raise-request': !isAdmin ? raiseEl : <AdminDashboardPage session={session} requests={requests} onNavigate={navigate} />,
       requests: (
@@ -1103,8 +1163,8 @@ function Workspace({ session, onLogout }) {
       ),
       'purchase-orders': ordersEl,
       invoices: role === 'FINANCE' ? <FinanceDashboardPage session={session} onNavigate={navigate} /> : ordersEl,
-      payment: paymentsEl,
-      'admin-payments': paymentsEl,
+      payment: role === 'FINANCE' ? <FinanceDashboardPage session={session} onNavigate={navigate} /> : paymentsEl,
+      'admin-payments': role === 'FINANCE' ? <FinanceDashboardPage session={session} onNavigate={navigate} /> : paymentsEl,
       'supplier-operations': isSupplier ? (
         <SupplierOperationsPage session={session} />
       ) : (
@@ -1117,11 +1177,15 @@ function Workspace({ session, onLogout }) {
           onMarkRead={handleMarkNotificationRead}
           onMarkAllRead={handleMarkAllNotificationsRead}
           onInspect={() => navigate(getProcurementTargetView())}
+          isEmployee={isEmployee}
         />
       ),
     }
+    if (isEmployee && !EMPLOYEE_ALLOWED_VIEWS.includes(activeView)) {
+      return dashboardEl
+    }
     return views[activeView] || views[defaultView] || views.dashboard
-  }, [activeView, requests, isLoadingRequests, session, onLogout, isAdmin, isSupplier, canApproveAll, role, defaultView, notifications])
+  }, [activeView, requests, isLoadingRequests, session, onLogout, isAdmin, isEmployee, isSupplier, canApproveAll, role, defaultView, notifications])
 
   return (
     <main className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${darkMode ? 'theme-dark' : ''}`}>
@@ -1346,7 +1410,7 @@ function Workspace({ session, onLogout }) {
           : []
         const requisitions = apiReqs.length > 0 ? apiReqs : localReqs
         const productView = isAdmin ? 'admin-products' : isSupplier ? 'supplier-operations' : 'catalog'
-        const poView = isSupplier ? 'supplier-operations' : role === 'FINANCE' ? 'admin-payments' : 'purchase-orders'
+        const poView = isSupplier ? 'supplier-operations' : role === 'FINANCE' ? 'admin-payments' : isEmployee ? 'invoices' : 'purchase-orders'
         const reqView = getProcurementTargetView()
         const totalMatches = matchingScreens.length + products.length + suppliers.length + purchaseOrders.length + requisitions.length
 

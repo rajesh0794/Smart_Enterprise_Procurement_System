@@ -69,6 +69,21 @@ public class Supplier {
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean blacklisted = false;
+
+    @Column(name = "blacklist_reason", length = 500)
+    private String blacklistReason;
+
+    @Column(name = "on_time_delivery_pct", precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal onTimeDeliveryPct = BigDecimal.valueOf(96.00);
+
+    @Column(name = "rejection_rate_pct", precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal rejectionRatePct = BigDecimal.valueOf(2.00);
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

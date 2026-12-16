@@ -1,7 +1,7 @@
 # Smart Enterprise Procurement System (EPS / Procure Flow) — Complete Project Documentation
 
 ## 1. Executive Summary
-**Smart Enterprise Procurement System (EPS / Procure Flow)** is an enterprise-grade, role-isolated procurement platform built with **Spring Boot 3.5.4 (Java 21)**, **React 19 + Vite**, **Neon PostgreSQL (Flyway V1–V41)**, and **Neon S3-Compatible Object Storage**. It replaces ad-hoc email/spreadsheet purchasing with a governed, auditable pipeline featuring **JWT + HttpOnly Refresh Token authentication**, **Separation of Duties**, **±2% Three-Way Invoice Matching**, **Transactional Outbox + SSE/Gmail Notifications**, and **8 specialized Enterprise Role Portals**.
+**Smart Enterprise Procurement System (EPS / Procure Flow)** is an enterprise-grade, role-isolated procurement platform built with **Spring Boot 3.5.4 (Java 21)**, **React 19 + Vite**, **Neon PostgreSQL (Flyway V1–V47)**, and **Neon S3-Compatible Object Storage**. It replaces ad-hoc email/spreadsheet purchasing with a governed, auditable pipeline featuring **JWT + HttpOnly Refresh Token authentication**, **Separation of Duties**, **±2% Three-Way Invoice Matching**, **Dual-Control Finance Payouts**, **Transactional Outbox + SSE/Gmail Notifications**, and **8 specialized Enterprise Role Portals**.
 
 ---
 
@@ -11,7 +11,7 @@
 |---|---|
 | **Frontend** | React 19, Vite, Lucide React icons, single unified `src/index.css` design system |
 | **Backend** | Java 21, Spring Boot 3.5.4, Spring Security, Spring Data JPA, Spring Mail |
-| **Database** | Neon PostgreSQL (`Smart_Eps`), Flyway migrations (`V1`–`V41`) |
+| **Database** | Neon PostgreSQL (`Smart_Eps`), Flyway migrations (`V1`–`V47`) |
 | **Object Storage** | Neon S3-compatible Storage (`NeonS3StorageService` with Java 21 AWS SigV4) |
 | **Security** | Stateless JWT access tokens, `httpOnly` `eps_refresh_token` cookies, BCrypt, 5-attempt account lockout |
 | **Messaging & Real-Time** | Transactional Outbox (`FOR UPDATE SKIP LOCKED`), `processed_event` idempotency, Server-Sent Events (`/api/notifications/stream`), Gmail/Mailhog SMTP |
@@ -39,10 +39,10 @@ Neon PostgreSQL (Smart_Eps, Flyway V1–V41)
 ### End-to-End 6-Stage Procurement Pipeline
 1. **Employee** — Browses the image-free Catalog, adds items to Cart, and submits a Purchase Requisition.
 2. **Manager (Level 1)** — Reviews and approves/rejects department requests (cannot approve own request).
-3. **Finance (Level 2)** — Verifies budget availability, reserves funds, and performs **±2% Three-Way Matching** (PO vs. GRN vs. Invoice).
-4. **Procurement Head (Level 3)** — Grants final executive approval for high-value requisitions and converts to Purchase Order (PO).
-5. **Supplier** — Accepts POs, updates dispatch/shipment milestones, and uploads invoices.
-6. **Warehouse & Auditor** — Warehouse confirms Goods Receipt (GRN); Auditor inspects immutable audit logs and compliance metrics.
+3. **Finance (Level 2)** — Verifies budget availability, reserves funds, performs **±2% Three-Way Matching** (PO vs. GRN vs. Invoice), and enforces dual-control payouts (two distinct Finance users).
+4. **Procurement Head (Level 3)** — Reviews high-value requisitions (with mandatory second quotation over ₹5,00,000), compares vendor quotes, and converts to Purchase Order (PO).
+5. **Supplier** — Accepts/rejects/proposes dates on POs, updates dispatch/shipment milestones, and uploads PDF invoices.
+6. **Warehouse & Auditor** — Warehouse confirms Goods Receipt (GRN); Auditor reviews compliance metrics and approval trails.
 
 ---
 

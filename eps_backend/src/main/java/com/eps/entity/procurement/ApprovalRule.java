@@ -40,6 +40,20 @@ public class ApprovalRule {
     @Column(name = "required_approval_level", nullable = false)
     private Integer requiredApprovalLevel;
 
+    @Column(name = "category_id")
+    private Long categoryId;
+
+    @Column(name = "approver_role", length = 40)
+    private String approverRole;
+
+    @Column(name = "sla_hours")
+    @Builder.Default
+    private Integer slaHours = 24;
+
+    @Column(name = "requires_second_quotation", nullable = false)
+    @Builder.Default
+    private Boolean requiresSecondQuotation = false;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

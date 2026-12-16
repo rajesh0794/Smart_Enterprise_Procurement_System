@@ -66,14 +66,15 @@ public class DepartmentServiceImpl implements DepartmentService {
         }
         entity.setDepartmentName(dto.getDepartmentName());
         entity.setDepartmentCode(dto.getDepartmentCode());
+        entity.setCostCenter(dto.getCostCenter());
         if (dto.getManagerId() != null) {
             entity.setManager(managerRepository.findById(dto.getManagerId())
                 .orElse(null));
         }
         entity.setDescription(dto.getDescription());
-        entity.setStatus(dto.getStatus());
-        entity.setCreatedAt(dto.getCreatedAt());
-        entity.setUpdatedAt(dto.getUpdatedAt());
+        if (dto.getStatus() != null) {
+            entity.setStatus(dto.getStatus());
+        }
     }
 
     private DepartmentDto toDto(Department entity) {
@@ -82,6 +83,7 @@ public class DepartmentServiceImpl implements DepartmentService {
         dto.setOrganizationId(entity.getOrganization() != null ? entity.getOrganization().getOrganizationId() : null);
         dto.setDepartmentName(entity.getDepartmentName());
         dto.setDepartmentCode(entity.getDepartmentCode());
+        dto.setCostCenter(entity.getCostCenter());
         dto.setManagerId(entity.getManager() != null ? entity.getManager().getUserId() : null);
         dto.setDescription(entity.getDescription());
         dto.setStatus(entity.getStatus());

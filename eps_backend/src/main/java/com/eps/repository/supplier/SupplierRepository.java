@@ -10,4 +10,5 @@ import java.util.Optional;
 public interface SupplierRepository extends JpaRepository<Supplier, Long> {
 
 	Optional<Supplier> findByEmailIgnoreCase(String email);
+	Optional<Supplier> findBySupplierNameIgnoreCase(String supplierName);
 }

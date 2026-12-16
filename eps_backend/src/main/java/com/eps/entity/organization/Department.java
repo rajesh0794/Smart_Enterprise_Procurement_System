@@ -28,6 +28,9 @@ public class Department {
     @Column(name = "department_code", length = 30)
     private String departmentCode;
 
+    @Column(name = "cost_center", length = 50)
+    private String costCenter;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "manager_id")
     private User manager;

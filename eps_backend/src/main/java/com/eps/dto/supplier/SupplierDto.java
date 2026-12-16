@@ -28,6 +28,10 @@ public class SupplierDto {
     private String postalCode;
     private BigDecimal rating;
     private String status;
+    private Boolean blacklisted;
+    private String blacklistReason;
+    private BigDecimal onTimeDeliveryPct;
+    private BigDecimal rejectionRatePct;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

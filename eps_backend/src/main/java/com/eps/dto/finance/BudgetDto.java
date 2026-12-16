@@ -15,6 +15,7 @@ public class BudgetDto {
     private Long budgetId;
     private Long departmentId;
     private String fiscalYear;
+    private String quarter;
     private BigDecimal allocatedAmount;
     private BigDecimal utilizedAmount;
     private LocalDate startDate;

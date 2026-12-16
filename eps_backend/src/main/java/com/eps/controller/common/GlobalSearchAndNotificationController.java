@@ -9,6 +9,7 @@ import com.eps.repository.common.OutboxEventRepository;
 import com.eps.repository.procurement.PurchaseOrderRepository;
 import com.eps.repository.procurement.PurchaseRequisitionRepository;
 import com.eps.repository.supplier.SupplierRepository;
+import com.eps.service.common.OutboxRelayService;
 import com.eps.service.common.SseNotificationHub;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -31,6 +32,7 @@ public class GlobalSearchAndNotificationController {
     private final NotificationRepository notificationRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final SseNotificationHub sseNotificationHub;
+    private final OutboxRelayService outboxRelayService;
 
     @GetMapping("/search")
     @Transactional(readOnly = true)
@@ -100,7 +102,20 @@ public class GlobalSearchAndNotificationController {
     @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN','AUDITOR','PROCUREMENT_HEAD')")
     @Transactional(readOnly = true)
     public List<OutboxEvent> listOutboxEvents() {
-        return outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc("PENDING");
+        return outboxEventRepository.findTop100ByOrderByCreatedAtDesc();
+    }
+
+    @PostMapping("/outbox-events/{eventId}/retry")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+    @Transactional
+    public OutboxEvent retryOutboxEvent(@PathVariable String eventId) {
+        OutboxEvent event = outboxEventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("OutboxEvent not found: " + eventId));
+        event.setStatus("PENDING");
+        event.setLastError(null);
+        OutboxEvent saved = outboxEventRepository.save(event);
+        outboxRelayService.relayPendingEvents();
+        return outboxEventRepository.findById(eventId).orElse(saved);
     }
 
     private boolean contains(String source, String term) {

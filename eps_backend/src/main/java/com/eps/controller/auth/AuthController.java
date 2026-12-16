@@ -5,7 +5,9 @@ import com.eps.dto.auth.LoginRequest;
 import com.eps.dto.auth.RefreshTokenRequest;
 import com.eps.dto.auth.RegisterRequest;
 import com.eps.exception.UnauthorizedException;
+import com.eps.security.EpsPrincipal;
 import com.eps.service.auth.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +16,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
@@ -57,11 +61,12 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
             @RequestBody(required = false) LoginRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse response) {
         if (request == null) {
             return ResponseEntity.badRequest().build();
         }
-        AuthResponse auth = authService.login(request);
+        AuthResponse auth = authService.login(request, extractClientIp(httpRequest));
         setRefreshCookie(response, auth.getRefreshToken());
         return ResponseEntity.ok(auth);
     }
@@ -69,13 +74,39 @@ public class AuthController {
     @PostMapping("/supplier/login")
     public ResponseEntity<AuthResponse> supplierLogin(
             @Valid @RequestBody(required = false) LoginRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse response) {
         if (request == null) {
             return ResponseEntity.badRequest().build();
         }
-        AuthResponse auth = authService.authenticateSupplier(request);
+        AuthResponse auth = authService.authenticateSupplier(request, extractClientIp(httpRequest));
         setRefreshCookie(response, auth.getRefreshToken());
         return ResponseEntity.ok(auth);
+    }
+
+    @PostMapping("/change-password")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Map<String, String>> changePassword(
+            @RequestBody Map<String, String> body,
+            Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof EpsPrincipal principal) || principal.userId() == null) {
+            throw new UnauthorizedException("Authenticated user required.");
+        }
+        authService.changePassword(
+                principal.userId(),
+                body.get("currentPassword"),
+                body.get("newPassword")
+        );
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully."));
+    }
+
+    public static String extractClientIp(HttpServletRequest request) {
+        if (request == null) return "127.0.0.1";
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "127.0.0.1";
     }
 
     @PostMapping("/refresh")

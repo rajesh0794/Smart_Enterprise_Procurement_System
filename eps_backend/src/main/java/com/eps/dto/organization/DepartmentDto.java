@@ -14,6 +14,7 @@ public class DepartmentDto {
     private Long organizationId;
     private String departmentName;
     private String departmentCode;
+    private String costCenter;
     private Long managerId;
     private String description;
     private String status;

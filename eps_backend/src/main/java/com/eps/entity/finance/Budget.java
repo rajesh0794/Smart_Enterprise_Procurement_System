@@ -28,6 +28,10 @@ public class Budget {
     @Column(name = "fiscal_year", nullable = false, length = 9)
     private String fiscalYear;
 
+    @Column(length = 10)
+    @Builder.Default
+    private String quarter = "Q3";
+
     @Column(name = "allocated_amount", precision = 14, scale = 2, nullable = false)
     private BigDecimal allocatedAmount;
 

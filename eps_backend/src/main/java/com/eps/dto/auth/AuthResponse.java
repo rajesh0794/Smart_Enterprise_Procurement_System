@@ -22,6 +22,7 @@ public class AuthResponse {
     private Long expiresInMs;
     private Long departmentId;
     private String departmentName;
+    private Boolean mustChangePassword;
 
     public AuthResponse(String id, String fullName, String email, String role, String message) {
         this.id = id;

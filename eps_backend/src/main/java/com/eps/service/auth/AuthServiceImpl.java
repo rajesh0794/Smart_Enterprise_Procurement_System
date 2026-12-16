@@ -4,7 +4,9 @@ import com.eps.dto.auth.AuthResponse;
 import com.eps.dto.auth.LoginRequest;
 import com.eps.dto.auth.RefreshTokenRequest;
 import com.eps.dto.auth.RegisterRequest;
+import com.eps.entity.auth.LoginAttemptLog;
 import com.eps.entity.auth.RefreshToken;
+import com.eps.entity.common.SystemConfig;
 import com.eps.entity.organization.Organization;
 import com.eps.entity.organization.Role;
 import com.eps.entity.organization.User;
@@ -12,7 +14,9 @@ import com.eps.entity.supplier.Supplier;
 import com.eps.exception.AccountLockedException;
 import com.eps.exception.BusinessRuleException;
 import com.eps.exception.UnauthorizedException;
+import com.eps.repository.auth.LoginAttemptLogRepository;
 import com.eps.repository.auth.RefreshTokenRepository;
+import com.eps.repository.common.SystemConfigRepository;
 import com.eps.repository.organization.OrganizationRepository;
 import com.eps.repository.organization.RoleRepository;
 import com.eps.repository.organization.UserRepository;
@@ -30,10 +34,10 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(noRollbackFor = {UnauthorizedException.class, AccountLockedException.class})
 public class AuthServiceImpl implements AuthService {
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final int DEFAULT_MAX_FAILED_ATTEMPTS = 5;
     private static final int LOCK_MINUTES = 15;
 
     private final UserRepository userRepository;
@@ -41,6 +45,8 @@ public class AuthServiceImpl implements AuthService {
     private final RoleRepository roleRepository;
     private final SupplierRepository supplierRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final LoginAttemptLogRepository loginAttemptLogRepository;
+    private final SystemConfigRepository systemConfigRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
@@ -85,6 +91,7 @@ public class AuthServiceImpl implements AuthService {
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setStatus("ACTIVE");
         user.setFailedAttempts(0);
+        user.setMustChangePassword(false);
         user.setOrganization(organization);
         user.setRole(role);
 
@@ -94,64 +101,88 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public AuthResponse login(LoginRequest request) {
+    public AuthResponse login(LoginRequest request, String ipAddress) {
         String email = normalizeEmail(request.getEmail());
-        User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new UnauthorizedException("Invalid email or password."));
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            recordAttempt(email, null, ipAddress, false, "Invalid email or password.");
+            throw new UnauthorizedException("Invalid email or password.");
+        }
 
-        verifyUserAccountActiveAndUnlocked(user);
-        verifyAndUpgradePassword(user, request.getPassword());
+        verifyUserAccountActiveAndUnlocked(user, ipAddress);
+        verifyAndUpgradePassword(user, request.getPassword(), ipAddress);
 
         user.setFailedAttempts(0);
         user.setLockedUntil(null);
         user.setLastLogin(LocalDateTime.now());
         userRepository.save(user);
+        recordAttempt(email, user.getUserId(), ipAddress, true, "Login Successful");
 
-        return issueUserTokens(user, "Login Successful");
+        return issueUserTokens(user, Boolean.TRUE.equals(user.getMustChangePassword())
+                ? "Password change required on first login."
+                : "Login Successful");
     }
 
     @Override
-    public AuthResponse authenticateAdmin(LoginRequest request) {
+    public AuthResponse authenticateAdmin(LoginRequest request, String ipAddress) {
         String email = normalizeEmail(request.getEmail());
-        User user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new UnauthorizedException("Invalid email or password."));
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            recordAttempt(email, null, ipAddress, false, "Invalid email or password.");
+            throw new UnauthorizedException("Invalid email or password.");
+        }
 
         String roleName = user.getRole() != null ? user.getRole().getRoleName() : "";
         if (!"ADMIN".equalsIgnoreCase(roleName) && !"SUPER_ADMIN".equalsIgnoreCase(roleName)) {
+            recordAttempt(email, user.getUserId(), ipAddress, false, "Non-admin attempted Admin portal login");
             throw new UnauthorizedException("Administrator credentials required.");
         }
 
-        verifyUserAccountActiveAndUnlocked(user);
-        verifyAndUpgradePassword(user, request.getPassword());
+        verifyUserAccountActiveAndUnlocked(user, ipAddress);
+        verifyAndUpgradePassword(user, request.getPassword(), ipAddress);
 
         user.setFailedAttempts(0);
         user.setLockedUntil(null);
         user.setLastLogin(LocalDateTime.now());
         userRepository.save(user);
+        recordAttempt(email, user.getUserId(), ipAddress, true, "Admin login successful");
 
         return issueUserTokens(user, "Admin login successful");
     }
 
     @Override
-    public AuthResponse authenticateSupplier(LoginRequest request) {
+    public AuthResponse authenticateSupplier(LoginRequest request, String ipAddress) {
         String email = normalizeEmail(request.getEmail());
-        Supplier supplier = supplierRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new UnauthorizedException("Supplier email does not exist."));
+        Supplier supplier = supplierRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (supplier == null) {
+            recordAttempt(email, null, ipAddress, false, "Supplier email does not exist.");
+            throw new UnauthorizedException("Supplier email does not exist.");
+        }
 
+        if (Boolean.TRUE.equals(supplier.getBlacklisted())) {
+            recordAttempt(email, null, ipAddress, false, "Blacklisted supplier attempted login");
+            throw new UnauthorizedException("Supplier account is blacklisted.");
+        }
         if (!"ACTIVE".equalsIgnoreCase(supplier.getStatus())) {
+            recordAttempt(email, null, ipAddress, false, "Supplier account inactive");
             throw new UnauthorizedException("Supplier account is inactive.");
         }
         if (supplier.getLockedUntil() != null && supplier.getLockedUntil().isAfter(LocalDateTime.now())) {
+            recordAttempt(email, null, ipAddress, false, "Supplier account locked");
             throw new AccountLockedException("Supplier account temporarily locked due to failed attempts. Try again later.");
         }
 
+        int maxAttempts = getMaxFailedAttempts();
         if (!matchesPassword(request.getPassword(), supplier.getPassword())) {
             int nextAttempts = (supplier.getFailedAttempts() == null ? 0 : supplier.getFailedAttempts()) + 1;
             supplier.setFailedAttempts(nextAttempts);
-            if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+            String reason = "Wrong supplier password (" + nextAttempts + "/" + maxAttempts + ")";
+            if (nextAttempts >= maxAttempts) {
                 supplier.setLockedUntil(LocalDateTime.now().plusMinutes(LOCK_MINUTES));
+                reason = "Wrong supplier password (" + nextAttempts + "/" + maxAttempts + ", locked)";
             }
             supplierRepository.save(supplier);
+            recordAttempt(email, null, ipAddress, false, reason);
             throw new UnauthorizedException("Invalid supplier password.");
         }
 
@@ -161,6 +192,7 @@ public class AuthServiceImpl implements AuthService {
         supplier.setFailedAttempts(0);
         supplier.setLockedUntil(null);
         supplierRepository.save(supplier);
+        recordAttempt(email, null, ipAddress, true, "Supplier login successful");
 
         String accessToken = jwtService.generateAccessToken(
                 supplier.getEmail(),
@@ -181,6 +213,7 @@ public class AuthServiceImpl implements AuthService {
         response.setToken(accessToken);
         response.setRefreshToken(refreshToken);
         response.setExpiresInMs(jwtService.getAccessExpirationMs());
+        response.setMustChangePassword(false);
         return response;
     }
 
@@ -212,12 +245,28 @@ public class AuthServiceImpl implements AuthService {
             res.setToken(accessToken);
             res.setRefreshToken(nextRefresh);
             res.setExpiresInMs(jwtService.getAccessExpirationMs());
+            res.setMustChangePassword(false);
             return res;
         }
 
         User user = userRepository.findByEmailIgnoreCase(existing.getSubjectEmail())
                 .orElseThrow(() -> new UnauthorizedException("User not found."));
         return issueUserTokens(user, "Token refreshed");
+    }
+
+    @Override
+    public void changePassword(Long userId, String currentPassword, String newPassword) {
+        if (newPassword == null || newPassword.trim().length() < 6) {
+            throw new BusinessRuleException("New password must be at least 6 characters.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessRuleException("User not found."));
+        if (currentPassword != null && !currentPassword.isBlank() && !matchesPassword(currentPassword, user.getPassword())) {
+            throw new UnauthorizedException("Current password is incorrect.");
+        }
+        user.setPassword(passwordEncoder.encode(newPassword.trim()));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
     }
 
     @Override
@@ -231,28 +280,57 @@ public class AuthServiceImpl implements AuthService {
         });
     }
 
-    private void verifyUserAccountActiveAndUnlocked(User user) {
+    private void verifyUserAccountActiveAndUnlocked(User user, String ipAddress) {
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
-            throw new UnauthorizedException("User account is inactive.");
+            recordAttempt(user.getEmail(), user.getUserId(), ipAddress, false, "Account is inactive");
+            throw new UnauthorizedException("User account is inactive. Contact Administrator.");
         }
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
-            throw new AccountLockedException("Account temporarily locked after 5 failed attempts. Try again in 15 minutes.");
+            recordAttempt(user.getEmail(), user.getUserId(), ipAddress, false, "Account locked (5 failed attempts)");
+            throw new AccountLockedException("Account temporarily locked after failed attempts. Contact Admin to unlock.");
         }
     }
 
-    private void verifyAndUpgradePassword(User user, String rawPassword) {
+    private void verifyAndUpgradePassword(User user, String rawPassword, String ipAddress) {
+        int maxAttempts = getMaxFailedAttempts();
         if (!matchesPassword(rawPassword, user.getPassword())) {
             int nextAttempts = (user.getFailedAttempts() == null ? 0 : user.getFailedAttempts()) + 1;
             user.setFailedAttempts(nextAttempts);
-            if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+            String reason = "Wrong password (" + nextAttempts + "/" + maxAttempts + ")";
+            if (nextAttempts >= maxAttempts) {
                 user.setLockedUntil(LocalDateTime.now().plusMinutes(LOCK_MINUTES));
+                reason = "Wrong password (" + nextAttempts + "/" + maxAttempts + ", locked)";
             }
             userRepository.save(user);
+            recordAttempt(user.getEmail(), user.getUserId(), ipAddress, false, reason);
             throw new UnauthorizedException("Invalid email or password.");
         }
         if (user.getPassword() != null && !isBcrypt(user.getPassword())) {
             user.setPassword(passwordEncoder.encode(rawPassword));
         }
+    }
+
+    private int getMaxFailedAttempts() {
+        return systemConfigRepository.findById("auth.max_failed_attempts")
+                .map(SystemConfig::getConfigValue)
+                .map(v -> {
+                    try {
+                        return Integer.parseInt(v.trim());
+                    } catch (NumberFormatException e) {
+                        return DEFAULT_MAX_FAILED_ATTEMPTS;
+                    }
+                })
+                .orElse(DEFAULT_MAX_FAILED_ATTEMPTS);
+    }
+
+    private void recordAttempt(String email, Long userId, String ipAddress, boolean success, String reason) {
+        loginAttemptLogRepository.save(LoginAttemptLog.builder()
+                .email(email == null || email.isBlank() ? "unknown" : email)
+                .userId(userId)
+                .ipAddress(ipAddress == null || ipAddress.isBlank() ? "127.0.0.1" : ipAddress)
+                .success(success)
+                .reason(reason)
+                .build());
     }
 
     private boolean matchesPassword(String rawPassword, String storedPassword) {
@@ -289,6 +367,7 @@ public class AuthServiceImpl implements AuthService {
         response.setToken(accessToken);
         response.setRefreshToken(refreshToken);
         response.setExpiresInMs(jwtService.getAccessExpirationMs());
+        response.setMustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()));
         if (user.getDepartment() != null) {
             response.setDepartmentId(user.getDepartment().getDepartmentId());
             response.setDepartmentName(user.getDepartment().getDepartmentName());

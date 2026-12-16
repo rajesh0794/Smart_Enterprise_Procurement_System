@@ -64,13 +64,16 @@ public class BudgetServiceImpl implements BudgetService {
                 .orElseThrow(() -> new EntityNotFoundException("Department not found with id: " + dto.getDepartmentId())));
         }
         entity.setFiscalYear(dto.getFiscalYear());
+        if (dto.getQuarter() != null) {
+            entity.setQuarter(dto.getQuarter());
+        }
         entity.setAllocatedAmount(dto.getAllocatedAmount());
         entity.setUtilizedAmount(dto.getUtilizedAmount());
         entity.setStartDate(dto.getStartDate());
         entity.setEndDate(dto.getEndDate());
-        entity.setStatus(dto.getStatus());
-        entity.setCreatedAt(dto.getCreatedAt());
-        entity.setUpdatedAt(dto.getUpdatedAt());
+        if (dto.getStatus() != null) {
+            entity.setStatus(dto.getStatus());
+        }
     }
 
     private BudgetDto toDto(Budget entity) {
@@ -78,6 +81,7 @@ public class BudgetServiceImpl implements BudgetService {
         dto.setBudgetId(entity.getBudgetId());
         dto.setDepartmentId(entity.getDepartment() != null ? entity.getDepartment().getDepartmentId() : null);
         dto.setFiscalYear(entity.getFiscalYear());
+        dto.setQuarter(entity.getQuarter());
         dto.setAllocatedAmount(entity.getAllocatedAmount());
         dto.setUtilizedAmount(entity.getUtilizedAmount());
         dto.setStartDate(entity.getStartDate());

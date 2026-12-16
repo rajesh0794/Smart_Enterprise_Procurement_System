@@ -71,6 +71,20 @@ public class PurchaseOrder {
     @Builder.Default
     private String status = "CREATED";
 
+    @Column(name = "payment_terms", length = 50)
+    @Builder.Default
+    private String paymentTerms = "Net 30";
+
+    @Column(name = "supplier_response_status", length = 30)
+    @Builder.Default
+    private String supplierResponseStatus = "PENDING";
+
+    @Column(name = "proposed_delivery_date")
+    private LocalDate proposedDeliveryDate;
+
+    @Column(name = "supplier_response_note", length = 500)
+    private String supplierResponseNote;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

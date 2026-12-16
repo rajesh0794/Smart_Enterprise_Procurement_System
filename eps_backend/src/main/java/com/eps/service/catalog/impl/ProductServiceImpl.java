@@ -31,12 +31,12 @@ public class ProductServiceImpl implements ProductService {
         }
         
         Product entity = new Product();
-        applyDtoToEntity(dto, entity);
+        applyDtoToEntity(dto, entity, false);
         if (entity.getVerified() == null) {
             entity.setVerified(false);
         }
         if (entity.getStatus() == null || entity.getStatus().isBlank()) {
-            entity.setStatus("PENDING");
+            entity.setStatus(Boolean.TRUE.equals(entity.getVerified()) ? "ACTIVE" : "PENDING");
         }
         Product saved = repository.save(entity);
         return toDto(saved);
@@ -52,7 +52,7 @@ public class ProductServiceImpl implements ProductService {
             throw new IllegalArgumentException("Product with SKU '" + dto.getSku() + "' already exists");
         }
         
-        applyDtoToEntity(dto, entity);
+        applyDtoToEntity(dto, entity, true);
         Product saved = repository.save(entity);
         return toDto(saved);
     }
@@ -85,7 +85,7 @@ public class ProductServiceImpl implements ProductService {
         return toDto(repository.save(entity));
     }
 
-    private void applyDtoToEntity(ProductDto dto, Product entity) {
+    private void applyDtoToEntity(ProductDto dto, Product entity, boolean isUpdate) {
         if (dto.getCategoryId() != null) {
             entity.setCategory(categoryRepository.findById(dto.getCategoryId())
                 .orElseThrow(() -> new EntityNotFoundException("Category not found with id: " + dto.getCategoryId())));
@@ -93,22 +93,36 @@ public class ProductServiceImpl implements ProductService {
         if (dto.getSupplierId() != null) {
             entity.setSupplier(supplierRepository.findById(dto.getSupplierId())
                 .orElseThrow(() -> new EntityNotFoundException("Supplier not found with id: " + dto.getSupplierId())));
+        } else if (isUpdate) {
+            entity.setSupplier(null);
         }
-        entity.setProductName(dto.getProductName());
-        entity.setSku(dto.getSku());
+        if (dto.getProductName() != null) {
+            entity.setProductName(dto.getProductName().trim());
+        }
+        if (dto.getSku() != null) {
+            entity.setSku(dto.getSku().trim());
+        }
         entity.setBrand(dto.getBrand());
         entity.setUnit(dto.getUnit());
-        entity.setPrice(dto.getPrice());
+        if (dto.getPrice() != null) {
+            entity.setPrice(dto.getPrice());
+        } else if (entity.getPrice() == null) {
+            entity.setPrice(java.math.BigDecimal.ZERO);
+        }
         entity.setDescription(dto.getDescription());
-        entity.setMinimumStock(dto.getMinimumStock());
+        if (dto.getMinimumStock() != null) {
+            entity.setMinimumStock(dto.getMinimumStock());
+        }
         entity.setMaximumStock(dto.getMaximumStock());
-        entity.setReorderLevel(dto.getReorderLevel());
-        entity.setStatus(dto.getStatus());
+        if (dto.getReorderLevel() != null) {
+            entity.setReorderLevel(dto.getReorderLevel());
+        }
+        if (dto.getStatus() != null && !dto.getStatus().isBlank()) {
+            entity.setStatus(dto.getStatus().trim().toUpperCase());
+        }
         if (dto.getVerified() != null) {
             entity.setVerified(dto.getVerified());
         }
-        entity.setCreatedAt(dto.getCreatedAt());
-        entity.setUpdatedAt(dto.getUpdatedAt());
     }
 
     private ProductDto toDto(Product entity) {

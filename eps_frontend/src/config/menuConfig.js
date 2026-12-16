@@ -6,7 +6,6 @@ import {
   ReceiptText,
   Package,
   ShieldCheck,
-  Wallet,
   Scale,
   Boxes,
   FileSearch,
@@ -16,6 +15,9 @@ import {
   CheckCircle2,
   Truck,
   Bell,
+  Users,
+  LockKeyhole,
+  Sliders,
 } from 'lucide-react'
 import { normalizeRole } from './roles'
 
@@ -36,9 +38,9 @@ export const ROLE_MENUS = {
       ],
     },
     {
-      group: 'Track & Money',
+      group: 'Tracking & Receipts',
       items: [
-        { id: 'requests', label: 'My Requests', icon: ClipboardList, badgeKey: 'pendingRequests' },
+        { id: 'requests', label: 'My Requisitions', icon: ClipboardList, badgeKey: 'pendingRequests' },
         { id: 'invoices', label: 'Invoices & Receipts', icon: ReceiptText },
       ],
     },
@@ -53,10 +55,10 @@ export const ROLE_MENUS = {
       ],
     },
     {
-      group: 'Approvals & Team',
+      group: 'Approvals & Dept',
       items: [
-        { id: 'admin-approvals', label: 'Pending Approvals', icon: CheckCircle2, badgeKey: 'pendingRequests' },
-        { id: 'requests', label: 'Team Requests', icon: ClipboardList },
+        { id: 'admin-approvals', label: 'Level 1 Approvals', icon: CheckCircle2, badgeKey: 'pendingRequests' },
+        { id: 'requests', label: 'Department Requests', icon: ClipboardList },
         { id: 'catalog', label: 'Verified Catalog', icon: ShoppingBag },
       ],
     },
@@ -71,11 +73,10 @@ export const ROLE_MENUS = {
       ],
     },
     {
-      group: 'Matching & Payouts',
+      group: 'Budget, Match & Payouts',
       items: [
-        { id: 'admin-payments', label: 'Payments & Payouts', icon: Wallet },
-        { id: 'invoices', label: 'Invoices & Matching', icon: Scale },
-        { id: 'admin-reports', label: 'Financial Reports', icon: FileSearch },
+        { id: 'invoices', label: '3-Way Match & Budget', icon: Scale },
+        { id: 'admin-reports', label: 'Financial CSV Reports', icon: FileSearch },
       ],
     },
   ],
@@ -85,35 +86,36 @@ export const ROLE_MENUS = {
       group: 'Executive Strategy',
       items: [
         { id: 'head-dashboard', label: 'Head Dashboard', icon: TrendingUp },
-        { id: 'admin-approvals', label: 'High-Value Approvals', icon: CheckCircle2, badgeKey: 'pendingRequests' },
-        { id: 'admin-reports', label: 'Compliance & Outbox', icon: Activity },
+        { id: 'admin-approvals', label: 'Level 3 Sign-Off', icon: CheckCircle2, badgeKey: 'pendingRequests' },
+        { id: 'admin-reports', label: 'Compliance & Exports', icon: Activity },
         { id: 'catalog', label: 'Supplier Catalog', icon: ShoppingBag },
+        { id: 'notifications-view', label: 'Notifications', icon: Bell, badgeKey: 'unreadNotifications' },
       ],
     },
   ],
 
   ADMIN: [
     {
-      group: 'Overview',
+      group: 'System Overview',
       items: [
-        { id: 'admin-dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
+        { id: 'admin-dashboard', label: 'Admin Dashboard', icon: LayoutDashboard },
         { id: 'notifications-view', label: 'Live Activity', icon: Bell, badgeKey: 'unreadNotifications' },
       ],
     },
     {
-      group: 'Catalog & Suppliers',
+      group: 'Access & Security',
       items: [
-        { id: 'admin-products', label: 'Product Verification', icon: ShieldCheck, badgeKey: 'unverifiedProducts' },
-        { id: 'catalog', label: 'Catalog Browser', icon: ShoppingBag },
+        { id: 'admin-users', label: 'Users & Lockouts', icon: Users },
+        { id: 'admin-security', label: 'Login Attempt Log', icon: LockKeyhole },
       ],
     },
     {
-      group: 'Procurement & Finance',
+      group: 'Master Data & Health',
       items: [
-        { id: 'admin-approvals', label: 'Approvals Queue', icon: ClipboardList, badgeKey: 'pendingApprovals' },
-        { id: 'admin-payments', label: 'Payments & Payouts', icon: Wallet },
-        { id: 'finance-dashboard', label: 'Three-Way Match', icon: Scale },
-        { id: 'admin-reports', label: 'Audit & Data Export', icon: FileSearch },
+        { id: 'admin-config', label: 'Config & Thresholds', icon: Sliders },
+        { id: 'admin-products', label: 'Categories & Products', icon: ShieldCheck, badgeKey: 'unverifiedProducts' },
+        { id: 'admin-health', label: 'System Health & Outbox', icon: Activity },
+        { id: 'admin-reports', label: 'Data Export Hub', icon: FileSearch },
       ],
     },
   ],
@@ -122,8 +124,7 @@ export const ROLE_MENUS = {
     {
       group: 'Fulfillment',
       items: [
-        { id: 'supplier-operations', label: 'Supplier Dashboard', icon: Package },
-        { id: 'catalog', label: 'Product Catalog', icon: ShoppingBag },
+        { id: 'supplier-operations', label: 'Supplier Portal', icon: Package },
         { id: 'notifications-view', label: 'Dispatch Alerts', icon: Truck, badgeKey: 'unreadNotifications' },
       ],
     },
@@ -145,17 +146,13 @@ export const ROLE_MENUS = {
       group: 'Compliance (Read-Only)',
       items: [
         { id: 'auditor-dashboard', label: 'Compliance Dashboard', icon: FileSearch },
-        { id: 'admin-reports', label: 'Audit Trail & Exports', icon: Activity },
-        { id: 'invoices', label: 'Invoices Ledger', icon: ReceiptText },
+        { id: 'admin-reports', label: 'CSV Audit Exports', icon: Activity },
       ],
     },
   ],
 }
 
 export function getMenuForRole(role) {
-  const key = normalizeRole(role)
-  if (key === 'SUPER_ADMIN') {
-    return ROLE_MENUS.ADMIN
-  }
-  return ROLE_MENUS[key] || ROLE_MENUS.EMPLOYEE
+  const normalized = normalizeRole(role)
+  return ROLE_MENUS[normalized] || ROLE_MENUS.EMPLOYEE
 }

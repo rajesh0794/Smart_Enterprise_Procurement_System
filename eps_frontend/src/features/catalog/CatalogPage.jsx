@@ -2,23 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, LayoutGrid, Plus, Search, ShoppingBag, Tag } from 'lucide-react'
 import { getCatalog } from '../../services/authApi'
 
-const sampleCategories = [
-  { categoryId: 'all', categoryName: 'All products' },
-  { categoryId: 'software', categoryName: 'Software' },
-  { categoryId: 'laptops', categoryName: 'Laptops' },
-  { categoryId: 'computers', categoryName: 'Computers' },
-  { categoryId: 'accessories', categoryName: 'Computer accessories' },
-]
-
-const sampleProducts = [
-  { productId: 'p1', sku: 'EPS-SW-01', productName: 'Business Productivity Suite', brand: 'Microsoft 365', price: 18450, unit: 'per seat / year', supplierName: 'Microsoft India', verified: true, categoryId: 'software' },
-  { productId: 'p2', sku: 'EPS-LT-02', productName: '14-inch Business Laptop', brand: 'Lenovo ThinkPad', price: 89900, unit: 'per unit', supplierName: 'Dell India Pvt Ltd', verified: true, categoryId: 'laptops' },
-  { productId: 'p3', sku: 'EPS-LT-03', productName: 'MacBook Air 15-inch', brand: 'Apple', price: 129900, unit: 'per unit', supplierName: 'Apple India Retail', verified: true, categoryId: 'laptops' },
-  { productId: 'p4', sku: 'EPS-PC-04', productName: 'Small Form Desktop Computer', brand: 'Dell OptiPlex', price: 64900, unit: 'per unit', supplierName: 'Dell India Pvt Ltd', verified: true, categoryId: 'computers' },
-  { productId: 'p5', sku: 'EPS-MN-05', productName: '27-inch 4K USB-C Monitor', brand: 'Dell UltraSharp', price: 48900, unit: 'per unit', supplierName: 'Dell India Pvt Ltd', verified: true, categoryId: 'accessories' },
-  { productId: 'p6', sku: 'EPS-DK-06', productName: 'USB-C Docking Station', brand: 'Anker', price: 14900, unit: 'per unit', supplierName: 'Zoho Corporation', verified: false, categoryId: 'accessories' },
-]
-
 const displayCategoryName = (categoryName) => {
   const normalizedName = String(categoryName || '').trim().toLowerCase()
   return normalizedName === 'laptop' || normalizedName === 'laptops' ? 'Laptops' : categoryName
@@ -31,13 +14,13 @@ const formatPrice = (price) => new Intl.NumberFormat('en-IN', {
 }).format(Number(price || 0))
 
 function CatalogPage({ onNavigate }) {
-  const [categories, setCategories] = useState(sampleCategories)
-  const [products, setProducts] = useState(sampleProducts)
+  const [categories, setCategories] = useState([{ categoryId: 'all', categoryName: 'All products' }])
+  const [products, setProducts] = useState([])
   const [activeCategory, setActiveCategory] = useState('all')
   const [search, setSearch] = useState('')
   const [selectedIds, setSelectedIds] = useState([])
   const [isLoading, setIsLoading] = useState(true)
-  const [usingSampleData, setUsingSampleData] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
     let isCurrent = true
@@ -52,14 +35,10 @@ function CatalogPage({ onNavigate }) {
         const liveProducts = catalog.products?.filter((product) => {
           return product.status !== 'INACTIVE' && (!liveCategoryIds.size || liveCategoryIds.has(String(product.categoryId)))
         }) || []
-        if (liveCategories.length || liveProducts.length) {
-          setCategories([{ categoryId: 'all', categoryName: 'All products' }, ...liveCategories])
-          setProducts(liveProducts)
-        } else {
-          setUsingSampleData(true)
-        }
+        setCategories([{ categoryId: 'all', categoryName: 'All products' }, ...liveCategories])
+        setProducts(liveProducts)
       })
-      .catch(() => setUsingSampleData(true))
+      .catch(() => setErrorMsg('Unable to load catalog from backend API.'))
       .finally(() => setIsLoading(false))
     return () => { isCurrent = false }
   }, [])
@@ -72,8 +51,19 @@ function CatalogPage({ onNavigate }) {
     return matchesCategory && searchable.includes(search.trim().toLowerCase())
   }), [activeCategory, products, search])
 
-  const toggleSelect = (id) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  const selectForRequest = (product) => {
+    setSelectedIds((prev) => (prev.includes(product.productId) ? prev : [...prev, product.productId]))
+    try {
+      localStorage.setItem('eps-raise-prefill', JSON.stringify({
+        productId: product.productId,
+        category: categoryName(product.categoryId),
+        title: product.productName,
+        unitPrice: product.price,
+      }))
+    } catch {
+      // ignore
+    }
+    onNavigate?.('raise-request')
   }
 
   return (
@@ -82,7 +72,7 @@ function CatalogPage({ onNavigate }) {
         <div>
           <span className="admin-badge-pill"><ShoppingBag size={14} /> Approved Product Directory</span>
           <h1 style={{ marginTop: '8px' }}>Enterprise Procurement Catalog</h1>
-          <p>Browse verified product names, SKUs, and contract pricing without visual clutter.</p>
+          <p>Browse item codes, categories, unit prices, vendors, and stock status from your live PostgreSQL master.</p>
         </div>
         <div className="heading-actions">
           {selectedIds.length > 0 && (
@@ -98,11 +88,7 @@ function CatalogPage({ onNavigate }) {
         </div>
       </div>
 
-      {usingSampleData && (
-        <div className="alert alert-info">
-          Showing sample product names. Start the EPS backend API to sync your live PostgreSQL product master.
-        </div>
-      )}
+      {errorMsg && <div className="alert alert-warning">{errorMsg}</div>}
 
       <section className="card mb-4">
         <div className="catalog-filter-bar">
@@ -113,7 +99,7 @@ function CatalogPage({ onNavigate }) {
               style={{ border: 0, background: 'transparent', height: 'auto', padding: 0 }}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search product names, brands, or SKUs..."
+              placeholder="Search item code, product name, brand, or vendor..."
               aria-label="Search product names"
             />
           </div>
@@ -138,7 +124,7 @@ function CatalogPage({ onNavigate }) {
         <div className="panel-heading">
           <div>
             <p className="eyebrow">{activeCategory === 'all' ? 'All Categories' : categoryName(activeCategory)}</p>
-            <h2>Product Names ({visibleProducts.length})</h2>
+            <h2>Verified Catalog Items ({visibleProducts.length})</h2>
           </div>
         </div>
 
@@ -147,20 +133,20 @@ function CatalogPage({ onNavigate }) {
         ) : visibleProducts.length === 0 ? (
           <div className="empty-inline-state">
             <Tag size={22} />
-            <strong>No matching product names</strong>
-            <p>Try clearing the category filter or searching by another product keyword.</p>
+            <strong>No matching products</strong>
+            <p>Try clearing the category filter or searching by another keyword.</p>
           </div>
         ) : (
           <div className="table-responsive">
             <table className="table table-hover table-striped">
               <thead>
                 <tr>
-                  <th>Product Name</th>
-                  <th>Brand / Supplier</th>
+                  <th>Item Code</th>
+                  <th>Name</th>
                   <th>Category</th>
-                  <th>SKU</th>
+                  <th>Vendor</th>
                   <th>Unit Price</th>
-                  <th>Status</th>
+                  <th>Stock Status</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -168,37 +154,34 @@ function CatalogPage({ onNavigate }) {
                 {visibleProducts.map((product) => {
                   const isAdded = selectedIds.includes(product.productId)
                   const verified = product.verified !== false && product.status !== 'PENDING'
+                  const stockQty = product.minimumStock ?? 5
                   return (
                     <tr key={product.productId}>
+                      <td><span className="sku-badge">{product.sku || `SKU-${product.productId}`}</span></td>
                       <td>
                         <div className="catalog-name-cell">
                           <strong>{product.productName}</strong>
+                          {product.brand && <small className="catalog-subline">{product.brand}</small>}
                         </div>
                       </td>
-                      <td>
-                        <span>{product.brand || 'Standard'}</span>
-                        {product.supplierName && (
-                          <small className="catalog-subline">{product.supplierName}</small>
-                        )}
-                      </td>
                       <td>{categoryName(product.categoryId)}</td>
-                      <td><span className="sku-badge">{product.sku || `SKU-${product.productId}`}</span></td>
+                      <td>{product.supplierName || 'Approved Vendor'}</td>
                       <td className="num">
                         <strong>{formatPrice(product.price)}</strong>
                         <small className="catalog-subline">{product.unit || 'per unit'}</small>
                       </td>
                       <td>
                         <span className={`badge ${verified ? 'st-approved' : 'st-pending'}`}>
-                          {verified ? 'Verified' : 'Pending'}
+                          {verified ? `In Stock (${stockQty}+ min)` : 'Pending Verification'}
                         </span>
                       </td>
                       <td>
                         <button
                           type="button"
                           className={`btn btn-sm ${isAdded ? 'btn-primary' : 'btn-outline-secondary'}`}
-                          onClick={() => toggleSelect(product.productId)}
+                          onClick={() => selectForRequest(product)}
                         >
-                          {isAdded ? <><Check size={14} /> Shortlisted</> : <><Plus size={14} /> Select</>}
+                          {isAdded ? <><Check size={14} /> Added</> : <><Plus size={14} /> Order / Request</>}
                         </button>
                       </td>
                     </tr>
