@@ -41,7 +41,6 @@ const enterpriseRoles = [
     demoName: 'Anitha Reddy',
     demoEmail: 'anitha.reddy@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Level 1 Approval · Department Manager Only',
   },
   {
     key: 'FINANCE',
@@ -55,7 +54,6 @@ const enterpriseRoles = [
     demoName: 'Rahul Verma',
     demoEmail: 'rahul.verma@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Level 2 Approval · Budget & ±2% Three-Way Match',
   },
   {
     key: 'PROCUREMENT_HEAD',
@@ -69,7 +67,6 @@ const enterpriseRoles = [
     demoName: 'Meera Iyer',
     demoEmail: 'head@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Level 3 Final Approval · Procurement Head Only',
   },
   {
     key: 'WAREHOUSE',
@@ -83,7 +80,6 @@ const enterpriseRoles = [
     demoName: 'Vikram Rao',
     demoEmail: 'warehouse@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Receiving Dock · Goods Receipt (GRN)',
   },
   {
     key: 'AUDITOR',
@@ -97,7 +93,6 @@ const enterpriseRoles = [
     demoName: 'Arjun Menon',
     demoEmail: 'auditor@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Read-Only Compliance & Transactional Outbox Audit',
   },
   {
     key: 'ADMIN',
@@ -111,7 +106,6 @@ const enterpriseRoles = [
     demoName: 'Techcraft Admin',
     demoEmail: 'techcraftx09@gmail.com',
     demoPassword: 'password',
-    stageNote: 'System Admin · Catalog, Payouts & Reports (L3 is Proc Head only)',
   },
   {
     key: 'SUPPLIER',
@@ -125,7 +119,6 @@ const enterpriseRoles = [
     demoName: 'Dell India Pvt Ltd',
     demoEmail: 'sales@dell.co.in',
     demoPassword: 'supplier123',
-    stageNote: 'Supplier Portal · Orders & Dispatch Tracking',
   },
 ]
 
@@ -258,12 +251,9 @@ function LoginPage({ onLogin }) {
         })
       }
     } catch (requestError) {
-      const isNetworkFailure = !requestError.response
       setError(
         requestError.response?.data?.message ||
-        (isNetworkFailure
-          ? 'Unable to reach the backend server. Verify VITE_API_URL or wait a moment if the server is waking up.'
-          : requestError.message) ||
+        requestError.message ||
         (isRegistering
           ? 'Registration failed. Please check your details and try again.'
           : 'Login failed. Check your credentials and try again.')
@@ -335,10 +325,6 @@ function LoginPage({ onLogin }) {
                     ))}
                   </select>
                 )}
-
-                <p className="login-role-hint" role="status">
-                  {activeRole.stageNote}
-                </p>
               </div>
             )}
 
