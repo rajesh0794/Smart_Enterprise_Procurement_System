@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import {
   ArrowRight,
@@ -45,8 +45,10 @@ import { getMenuForRole } from './config/menuConfig'
 import { getRoleMeta, normalizeRole } from './config/roles'
 
 import {
+  checkApiHealth,
   createPurchaseRequisition,
   createPurchaseRequisitionItem,
+  getApiBaseUrl,
   getCatalog,
   getDepartments,
   getMyPurchaseRequisitions,
@@ -657,13 +659,21 @@ function RequestsPage({ requests, isLoading, onNavigate, isAdmin, session, onRef
   )
 }
 
-function NotificationsView({ notifications = [], onMarkRead, onNavigate }) {
+function NotificationsView({ notifications = [], onMarkRead, onMarkAllRead, onInspect }) {
+  const unreadTotal = notifications.filter((n) => !n.isRead).length
   return (
     <>
       <PageHeader
         eyebrow="Activity & Alerts"
         title="Notification Center"
         description="Real-time requisition updates, SLA warnings, goods receipts, and payout settlements."
+        action={
+          unreadTotal > 0 ? (
+            <button type="button" className="quiet-button" onClick={onMarkAllRead}>
+              <CheckCheck size={15} /> Mark all read ({unreadTotal})
+            </button>
+          ) : null
+        }
       />
       <section className="content-panel">
         {notifications.length === 0 ? (
@@ -690,7 +700,7 @@ function NotificationsView({ notifications = [], onMarkRead, onNavigate }) {
                       <CheckCheck size={14} /> Mark Read
                     </button>
                   )}
-                  <button type="button" className="text-button" onClick={() => onNavigate('requests')}>
+                  <button type="button" className="text-button" onClick={onInspect}>
                     Inspect
                   </button>
                 </div>
@@ -742,6 +752,8 @@ function Workspace({ session, onLogout }) {
   const [paletteQuery, setPaletteQuery] = useState('')
   const [paletteResults, setPaletteResults] = useState({ products: [], suppliers: [], purchaseOrders: [], requisitions: [] })
   const [reloadTick, setReloadTick] = useState(0)
+  const [apiHealth, setApiHealth] = useState({ status: 'checking', url: getApiBaseUrl() })
+  const notifAnchorRef = useRef(null)
 
   const [requests, setRequests] = useState(() => {
     try {
@@ -766,6 +778,7 @@ function Workspace({ session, onLogout }) {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        setNotifOpen(false)
         setPaletteOpen((open) => !open)
       } else if (e.key === 'Escape') {
         setPaletteOpen(false)
@@ -775,6 +788,52 @@ function Workspace({ session, onLogout }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+
+  useEffect(() => {
+    if (!notifOpen) return undefined
+    const handlePointerDown = (event) => {
+      if (notifAnchorRef.current && !notifAnchorRef.current.contains(event.target)) {
+        setNotifOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    return () => document.removeEventListener('mousedown', handlePointerDown)
+  }, [notifOpen])
+
+  const runApiHealthCheck = async (manual = false) => {
+    if (manual) {
+      setApiHealth((prev) => ({ ...prev, status: 'checking' }))
+    }
+    const result = await checkApiHealth()
+    const isDemoFallback = import.meta.env.VITE_DEMO_MODE === 'true'
+    const nextStatus = result.ok ? 'online' : (isDemoFallback ? 'demo' : 'offline')
+    setApiHealth({ status: nextStatus, url: result.url })
+    if (manual) {
+      setReloadTick((t) => t + 1)
+      if (nextStatus === 'online') {
+        showToast('Backend API connected')
+      } else if (nextStatus === 'demo') {
+        showToast('Backend unreachable — running in Demo Mode')
+      } else {
+        showToast(`Backend unreachable (${result.url})`)
+      }
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    checkApiHealth().then((result) => {
+      if (!active) return
+      const isDemoFallback = import.meta.env.VITE_DEMO_MODE === 'true'
+      setApiHealth({
+        status: result.ok ? 'online' : (isDemoFallback ? 'demo' : 'offline'),
+        url: result.url,
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [reloadTick])
 
   useEffect(() => {
     if (!paletteOpen) return
@@ -907,13 +966,48 @@ function Workspace({ session, onLogout }) {
   }
 
   const handleMarkNotificationRead = async (id) => {
+    setNotifications((prev) => {
+      const target = prev.find((n) => (n.notificationId || n.id) === id)
+      if (target && !target.isRead) {
+        setUnreadCount((c) => Math.max(0, c - 1))
+      }
+      return prev.map((n) => ((n.notificationId || n.id) === id ? { ...n, isRead: true } : n))
+    })
     try {
       await markNotificationRead(id)
-      setNotifications((prev) => prev.map((n) => ((n.notificationId || n.id) === id ? { ...n, isRead: true } : n)))
-      setUnreadCount((c) => Math.max(0, c - 1))
     } catch {
-      // ignore offline
+      // Keep optimistic read state when offline/demo
     }
+  }
+
+  const handleMarkAllNotificationsRead = async () => {
+    const unreadIds = notifications
+      .filter((n) => !n.isRead)
+      .map((n) => n.notificationId || n.id)
+      .filter(Boolean)
+    if (!unreadIds.length) return
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+    setUnreadCount(0)
+    await Promise.allSettled(unreadIds.map((id) => markNotificationRead(id)))
+    showToast('All notifications marked as read')
+  }
+
+  const getProcurementTargetView = () => {
+    if (isSupplier) return 'supplier-operations'
+    if (role === 'WAREHOUSE') return 'warehouse-dashboard'
+    if (role === 'FINANCE') return 'finance-dashboard'
+    if (canApproveAll) return 'admin-approvals'
+    return 'requests'
+  }
+
+  const openQuickJump = () => {
+    setNotifOpen(false)
+    setPaletteOpen(true)
+  }
+
+  const toggleNotifMenu = () => {
+    setPaletteOpen(false)
+    setNotifOpen((o) => !o)
   }
 
   const addRequest = (request) => {
@@ -1021,7 +1115,8 @@ function Workspace({ session, onLogout }) {
         <NotificationsView
           notifications={notifications}
           onMarkRead={handleMarkNotificationRead}
-          onNavigate={navigate}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onInspect={() => navigate(getProcurementTargetView())}
         />
       ),
     }
@@ -1113,8 +1208,9 @@ function Workspace({ session, onLogout }) {
             <button
               type="button"
               className="command-trigger-btn"
-              onClick={() => setPaletteOpen(true)}
+              onClick={openQuickJump}
               aria-label="Global Search"
+              aria-expanded={paletteOpen}
             >
               <Search size={15} />
               <span>Quick Jump</span>
@@ -1123,44 +1219,93 @@ function Workspace({ session, onLogout }) {
             <span className="role-chip" data-role={role}>
               {roleMeta.label}
             </span>
-            <div className="notif-anchor">
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={toggleTheme}
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <div className="notif-anchor" ref={notifAnchorRef}>
               <button
                 type="button"
                 className="notif-bell-btn"
-                aria-label="Notifications"
-                onClick={() => setNotifOpen((o) => !o)}
+                aria-label={`Notifications (${unreadCount} unread)`}
+                aria-expanded={notifOpen}
+                onClick={toggleNotifMenu}
               >
-                <Bell size={18} />
-                {unreadCount > 0 && <i />}
+                <Bell size={17} />
+                {unreadCount > 0 && (
+                  <span className="notif-dot-badge" aria-hidden="true">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
               </button>
               {notifOpen && (
-                <div className="notif-popover">
+                <div className="notif-popover" role="dialog" aria-label="Notifications">
                   <div className="notif-popover-head">
                     <strong>Notifications ({unreadCount})</strong>
-                    <button type="button" className="text-button" onClick={() => navigate('notifications-view')}>
-                      Open All
-                    </button>
+                    <div className="notif-popover-actions">
+                      {unreadCount > 0 && (
+                        <button type="button" className="text-button" onClick={handleMarkAllNotificationsRead}>
+                          Mark all
+                        </button>
+                      )}
+                      <button type="button" className="text-button" onClick={() => navigate('notifications-view')}>
+                        Open All
+                      </button>
+                    </div>
                   </div>
                   {notifications.length === 0 ? (
-                    <p className="muted-copy" style={{ padding: '12px' }}>No unread alerts right now.</p>
+                    <p className="notif-empty-copy">No alerts right now.</p>
                   ) : (
-                    notifications.slice(0, 4).map((n) => (
-                      <button
-                        type="button"
-                        key={n.notificationId || n.id}
-                        className="notif-popover-item"
-                        onClick={() => handleMarkNotificationRead(n.notificationId || n.id)}
-                      >
-                        <strong>{n.title || 'Update'}</strong>
-                        <small>{n.message || 'Tap to mark read'}</small>
-                      </button>
-                    ))
+                    <div className="notif-popover-list">
+                      {notifications.slice(0, 5).map((n) => {
+                        const nid = n.notificationId || n.id
+                        return (
+                          <button
+                            type="button"
+                            key={nid}
+                            className={`notif-popover-item ${n.isRead ? '' : 'unread'}`}
+                            onClick={() => {
+                              if (!n.isRead) handleMarkNotificationRead(nid)
+                              navigate(getProcurementTargetView())
+                            }}
+                          >
+                            <div className="notif-popover-row-title">
+                              <strong>{n.title || 'Update'}</strong>
+                              {!n.isRead && <span className="notif-unread-pill">New</span>}
+                            </div>
+                            <small>{n.message || 'Tap to view details'}</small>
+                          </button>
+                        )
+                      })}
+                    </div>
                   )}
                 </div>
               )}
             </div>
             <span className="topbar-divider" />
-            <span className="online-dot" /> <small className="api-status-label">API 8080</small>
+            <button
+              type="button"
+              className="api-status-btn"
+              onClick={() => runApiHealthCheck(true)}
+              title={`API: ${apiHealth.url} — Click to re-check connection`}
+              aria-label="Check API connection status"
+            >
+              <span className={`online-dot is-${apiHealth.status}`} />
+              <small className="api-status-label">
+                {apiHealth.status === 'online'
+                  ? 'API Live'
+                  : apiHealth.status === 'demo'
+                    ? 'Demo Mode'
+                    : apiHealth.status === 'checking'
+                      ? 'Checking...'
+                      : 'API Offline'}
+              </small>
+            </button>
           </div>
         </header>
 
@@ -1181,63 +1326,135 @@ function Workspace({ session, onLogout }) {
         </nav>
       </div>
 
-      {paletteOpen && (
-        <div className="eps-modal-backdrop" onClick={() => setPaletteOpen(false)}>
-          <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="palette-search-row">
-              <Search size={18} />
-              <input
-                autoFocus
-                type="text"
-                placeholder="Jump to screens, POs, requisitions, products, or suppliers..."
-                value={paletteQuery}
-                onChange={(e) => setPaletteQuery(e.target.value)}
-              />
-              <button type="button" className="quiet-button" onClick={() => setPaletteOpen(false)}>ESC</button>
-            </div>
-            <div className="palette-results">
-              <p className="eyebrow" style={{ marginBottom: '8px' }}>Workspace Screens</p>
-              <div className="palette-group">
-                {flatNavItems
-                  .filter((item) => item.label.toLowerCase().includes(paletteQuery.toLowerCase()))
-                  .map((item) => (
-                    <button key={item.id} type="button" className="palette-row" onClick={() => navigate(item.id)}>
-                      <item.icon size={15} />
-                      <strong>{item.label}</strong>
-                      <small>Navigate</small>
-                    </button>
-                  ))}
+      {paletteOpen && (() => {
+        const q = paletteQuery.trim().toLowerCase()
+        const matchingScreens = flatNavItems.filter((item) => item.label.toLowerCase().includes(q))
+        const products = paletteResults.products || []
+        const suppliers = paletteResults.suppliers || []
+        const purchaseOrders = paletteResults.purchaseOrders || []
+        const apiReqs = paletteResults.requisitions || []
+        const localReqs = q && apiReqs.length === 0
+          ? requests
+              .filter((r) =>
+                String(r.requestId || '').toLowerCase().includes(q) ||
+                String(r.title || '').toLowerCase().includes(q) ||
+                String(r.department || '').toLowerCase().includes(q) ||
+                String(r.status || '').toLowerCase().includes(q)
+              )
+              .slice(0, 6)
+              .map((r) => ({ id: r.requestId, title: r.title || r.requestId, subtitle: `${r.requestId} · ${r.status}` }))
+          : []
+        const requisitions = apiReqs.length > 0 ? apiReqs : localReqs
+        const productView = isAdmin ? 'admin-products' : isSupplier ? 'supplier-operations' : 'catalog'
+        const poView = isSupplier ? 'supplier-operations' : role === 'FINANCE' ? 'admin-payments' : 'purchase-orders'
+        const reqView = getProcurementTargetView()
+        const totalMatches = matchingScreens.length + products.length + suppliers.length + purchaseOrders.length + requisitions.length
+
+        const jumpToFirstMatch = () => {
+          if (matchingScreens.length) return navigate(matchingScreens[0].id)
+          if (products.length) return navigate(productView)
+          if (suppliers.length) return navigate(productView)
+          if (purchaseOrders.length) return navigate(poView)
+          if (requisitions.length) return navigate(reqView)
+        }
+
+        return (
+          <div className="eps-modal-backdrop" onClick={() => setPaletteOpen(false)}>
+            <div className="palette-modal" role="dialog" aria-label="Quick Jump" onClick={(e) => e.stopPropagation()}>
+              <div className="palette-search-row">
+                <Search size={18} />
+                <input
+                  autoFocus
+                  type="text"
+                  placeholder="Jump to screens, POs, requisitions, products, or suppliers..."
+                  value={paletteQuery}
+                  onChange={(e) => setPaletteQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      jumpToFirstMatch()
+                    }
+                  }}
+                />
+                {paletteQuery && (
+                  <button type="button" className="quiet-button" onClick={() => setPaletteQuery('')}>Clear</button>
+                )}
+                <button type="button" className="quiet-button" onClick={() => setPaletteOpen(false)}>ESC</button>
               </div>
+              <div className="palette-results">
+                {matchingScreens.length > 0 && (
+                  <div className="palette-group">
+                    <p className="eyebrow">Workspace Screens</p>
+                    {matchingScreens.map((item) => (
+                      <button key={item.id} type="button" className="palette-row" onClick={() => navigate(item.id)}>
+                        <item.icon size={15} />
+                        <strong>{item.label}</strong>
+                        <small>Navigate</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-              {paletteResults.products?.length > 0 && (
-                <div className="palette-group">
-                  <p className="eyebrow">Catalog Products</p>
-                  {paletteResults.products.map((p) => (
-                    <button key={`p-${p.id}`} type="button" className="palette-row" onClick={() => navigate('catalog')}>
-                      <ShoppingBag size={15} />
-                      <strong>{p.title}</strong>
-                      <small>{p.subtitle}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
+                {products.length > 0 && (
+                  <div className="palette-group">
+                    <p className="eyebrow">Catalog Products</p>
+                    {products.map((p) => (
+                      <button key={`p-${p.id}`} type="button" className="palette-row" onClick={() => navigate(productView)}>
+                        <ShoppingBag size={15} />
+                        <strong>{p.title}</strong>
+                        <small>{p.subtitle}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-              {paletteResults.requisitions?.length > 0 && (
-                <div className="palette-group">
-                  <p className="eyebrow">Requisitions</p>
-                  {paletteResults.requisitions.map((r) => (
-                    <button key={`r-${r.id}`} type="button" className="palette-row" onClick={() => navigate('requests')}>
-                      <ClipboardList size={15} />
-                      <strong>{r.title}</strong>
-                      <small>{r.subtitle}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
+                {suppliers.length > 0 && (
+                  <div className="palette-group">
+                    <p className="eyebrow">Suppliers</p>
+                    {suppliers.map((s) => (
+                      <button key={`s-${s.id}`} type="button" className="palette-row" onClick={() => navigate(productView)}>
+                        <Building2 size={15} />
+                        <strong>{s.title}</strong>
+                        <small>{s.subtitle}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {purchaseOrders.length > 0 && (
+                  <div className="palette-group">
+                    <p className="eyebrow">Purchase Orders</p>
+                    {purchaseOrders.map((po) => (
+                      <button key={`po-${po.id}`} type="button" className="palette-row" onClick={() => navigate(poView)}>
+                        <Package size={15} />
+                        <strong>{po.title}</strong>
+                        <small>{po.subtitle}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {requisitions.length > 0 && (
+                  <div className="palette-group">
+                    <p className="eyebrow">Requisitions</p>
+                    {requisitions.map((r) => (
+                      <button key={`r-${r.id}`} type="button" className="palette-row" onClick={() => navigate(reqView)}>
+                        <ClipboardList size={15} />
+                        <strong>{r.title}</strong>
+                        <small>{r.subtitle}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {totalMatches === 0 && (
+                  <p className="palette-empty">No matching screens or records for "{paletteQuery}".</p>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {toastMsg && (
         <div className="eps-toast" role="status">

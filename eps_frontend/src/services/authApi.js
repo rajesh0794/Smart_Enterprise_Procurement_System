@@ -686,6 +686,19 @@ export async function getOutboxEvents() {
   }
 }
 
+export function getApiBaseUrl() {
+  return baseURL
+}
+
+export async function checkApiHealth() {
+  try {
+    const res = await api.get('/api/health', { timeout: 5000 })
+    return { ok: true, status: res.data?.status || 'UP', url: baseURL }
+  } catch {
+    return { ok: false, status: 'OFFLINE', url: baseURL }
+  }
+}
+
 export function subscribeToLiveNotifications(accessToken, onMessage) {
   if (!accessToken || typeof EventSource === 'undefined' || String(accessToken).startsWith('demo-')) {
     return () => {}
