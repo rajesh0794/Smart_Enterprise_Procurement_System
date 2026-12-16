@@ -9,6 +9,7 @@ import com.eps.service.auth.AuthService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -25,7 +26,21 @@ public class AuthController {
 
     public static final String REFRESH_COOKIE_NAME = "eps_refresh_token";
 
+    // Static backing allows AdminAuthController to share cookie settings configured via Spring properties.
+    private static volatile String cookieSameSite = "Lax";
+    private static volatile boolean cookieSecure = false;
+
     private final AuthService authService;
+
+    @Value("${eps.security.cookie.same-site:Lax}")
+    public void setCookieSameSite(String sameSite) {
+        cookieSameSite = (sameSite == null || sameSite.isBlank()) ? "Lax" : sameSite.trim();
+    }
+
+    @Value("${eps.security.cookie.secure:false}")
+    public void setCookieSecure(boolean secure) {
+        cookieSecure = secure;
+    }
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(
@@ -90,12 +105,7 @@ public class AuthController {
                 ? cookieToken
                 : (payload == null ? null : payload.get("refreshToken"));
         authService.logout(token);
-        ResponseCookie clearCookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
-                .httpOnly(true)
-                .path("/api/auth")
-                .sameSite("Lax")
-                .maxAge(0)
-                .build();
+        ResponseCookie clearCookie = buildRefreshCookie("", Duration.ZERO);
         response.addHeader(HttpHeaders.SET_COOKIE, clearCookie.toString());
         return ResponseEntity.ok(Map.of("message", "Signed out successfully"));
     }
@@ -104,12 +114,18 @@ public class AuthController {
         if (refreshToken == null || refreshToken.isBlank()) {
             return;
         }
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
-                .httpOnly(true)
-                .path("/api/auth")
-                .sameSite("Lax")
-                .maxAge(Duration.ofDays(7))
-                .build();
+        ResponseCookie cookie = buildRefreshCookie(refreshToken, Duration.ofDays(7));
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private static ResponseCookie buildRefreshCookie(String value, Duration maxAge) {
+        boolean secure = cookieSecure || "None".equalsIgnoreCase(cookieSameSite);
+        return ResponseCookie.from(REFRESH_COOKIE_NAME, value)
+                .httpOnly(true)
+                .secure(secure)
+                .path("/api/auth")
+                .sameSite(cookieSameSite)
+                .maxAge(maxAge)
+                .build();
     }
 }

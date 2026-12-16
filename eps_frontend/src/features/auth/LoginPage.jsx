@@ -28,7 +28,6 @@ const enterpriseRoles = [
     demoName: 'Rajesh Kumar',
     demoEmail: 'rajesh.kumar@abctech.com',
     demoPassword: 'password123',
-    stageNote: 'Employee Requester · Raise Requests & Track Orders',
   },
   {
     key: 'MANAGER',
@@ -259,9 +258,12 @@ function LoginPage({ onLogin }) {
         })
       }
     } catch (requestError) {
+      const isNetworkFailure = !requestError.response
       setError(
         requestError.response?.data?.message ||
-        requestError.message ||
+        (isNetworkFailure
+          ? 'Unable to reach the backend server. Verify VITE_API_URL or wait a moment if the server is waking up.'
+          : requestError.message) ||
         (isRegistering
           ? 'Registration failed. Please check your details and try again.'
           : 'Login failed. Check your credentials and try again.')
@@ -275,169 +277,169 @@ function LoginPage({ onLogin }) {
     <main className="login-page">
       <div className="login-shell">
         <section className="login-card" aria-labelledby="login-title">
-            <div className="login-logo-header">
-              <img src={logoSvg} alt="Procure Flow Enterprise Platform" className="login-brand-svg" />
-            </div>
+          <div className="login-logo-header">
+            <img src={logoSvg} alt="Procure Flow Enterprise Platform" className="login-brand-svg" />
+          </div>
 
-            <div className="login-card-heading">
-              <h1 id="login-title">
-                {isRegistering ? 'Create your account' : activeRole.title}
-              </h1>
-              <p>
-                {isRegistering
-                  ? 'Set up your employee workspace access in seconds.'
-                  : activeRole.subtitle}
-              </p>
-            </div>
+          <div className="login-card-heading">
+            <h1 id="login-title">
+              {isRegistering ? 'Create your account' : activeRole.title}
+            </h1>
+            <p>
+              {isRegistering
+                ? 'Set up your employee workspace access in seconds.'
+                : activeRole.subtitle}
+            </p>
+          </div>
 
-            <form className="login-form" onSubmit={handleSubmit}>
-              {!isRegistering && (
-                <div className="login-field">
-                  <div className="password-label">
-                    <label htmlFor="enterprise-role">Select Role</label>
-                    {isDemoMode && (
-                      <button
-                        type="button"
-                        className="demo-fill-inline-btn"
-                        onClick={fillActiveDemoCredentials}
-                      >
-                        <Sparkles size={12} /> Demo Fill
-                      </button>
-                    )}
-                  </div>
-                  <select
-                    id="enterprise-role"
-                    className="form-select role-select-input"
-                    value={selectedRoleKey}
-                    onChange={handleRoleChange}
-                  >
-                    {enterpriseRoles.map((roleCfg) => (
-                      <option key={roleCfg.key} value={roleCfg.key}>
-                        {roleCfg.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  {isDemoMode && selectedRoleKey === 'SUPPLIER' && (
-                    <select
-                      className="form-select role-select-input"
-                      style={{ marginTop: '8px' }}
-                      aria-label="Choose demo supplier"
-                      value={selectedSupplierEmail}
-                      onChange={handleSupplierPresetChange}
-                    >
-                      {supplierQuickAccounts.map((sup) => (
-                        <option key={sup.email} value={sup.email}>
-                          {sup.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <p className="login-role-hint" role="status">
-                    {activeRole.stageNote}
-                  </p>
-                </div>
-              )}
-
-              {isRegistering && (
-                <div className="login-field">
-                  <label htmlFor="fullName">Full name</label>
-                  <div className="input-wrap">
-                    <User size={17} aria-hidden="true" />
-                    <input
-                      id="fullName"
-                      name="fullName"
-                      type="text"
-                      placeholder="Rajesh Kumar"
-                      value={form.fullName}
-                      onChange={updateField}
-                      autoComplete="name"
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="login-field">
-                <label htmlFor="email">{isRegistering ? 'Work Email' : activeRole.emailLabel}</label>
-                <div className="input-wrap">
-                  <Mail size={17} aria-hidden="true" />
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    placeholder={activeRole.placeholder}
-                    value={form.email}
-                    onChange={updateField}
-                    autoComplete="email"
-                    required
-                  />
-                </div>
-              </div>
-
+          <form className="login-form" onSubmit={handleSubmit}>
+            {!isRegistering && (
               <div className="login-field">
                 <div className="password-label">
-                  <label htmlFor="password">Password</label>
-                  {!isRegistering && (
+                  <label htmlFor="enterprise-role">Select Role</label>
+                  {isDemoMode && (
                     <button
                       type="button"
-                      className="quiet-link"
-                      onClick={() => {
-                        setIsSuccess(false)
-                        setError('Contact your EPS administrator to reset your password.')
-                      }}
+                      className="demo-fill-inline-btn"
+                      onClick={fillActiveDemoCredentials}
                     >
-                      Forgot?
+                      <Sparkles size={12} /> Demo Fill
                     </button>
                   )}
                 </div>
+                <select
+                  id="enterprise-role"
+                  className="form-select role-select-input"
+                  value={selectedRoleKey}
+                  onChange={handleRoleChange}
+                >
+                  {enterpriseRoles.map((roleCfg) => (
+                    <option key={roleCfg.key} value={roleCfg.key}>
+                      {roleCfg.label}
+                    </option>
+                  ))}
+                </select>
+
+                {isDemoMode && selectedRoleKey === 'SUPPLIER' && (
+                  <select
+                    className="form-select role-select-input"
+                    style={{ marginTop: '8px' }}
+                    aria-label="Choose demo supplier"
+                    value={selectedSupplierEmail}
+                    onChange={handleSupplierPresetChange}
+                  >
+                    {supplierQuickAccounts.map((sup) => (
+                      <option key={sup.email} value={sup.email}>
+                        {sup.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <p className="login-role-hint" role="status">
+                  {activeRole.stageNote}
+                </p>
+              </div>
+            )}
+
+            {isRegistering && (
+              <div className="login-field">
+                <label htmlFor="fullName">Full name</label>
                 <div className="input-wrap">
-                  <LockKeyhole size={17} aria-hidden="true" />
+                  <User size={17} aria-hidden="true" />
                   <input
-                    id="password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder={isRegistering ? 'Create a password (min 6 chars)' : 'Enter your password'}
-                    value={form.password}
+                    id="fullName"
+                    name="fullName"
+                    type="text"
+                    placeholder="Rajesh Kumar"
+                    value={form.fullName}
                     onChange={updateField}
-                    autoComplete={isRegistering ? 'new-password' : 'current-password'}
-                    minLength={isRegistering ? 6 : undefined}
+                    autoComplete="name"
                     required
                   />
-                  <button
-                    className="icon-button"
-                    type="button"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
                 </div>
               </div>
+            )}
 
-              {error && (
-                <p className={isSuccess ? 'form-success' : 'form-error'} role="alert">
-                  {error}
-                </p>
-              )}
+            <div className="login-field">
+              <label htmlFor="email">{isRegistering ? 'Work Email' : activeRole.emailLabel}</label>
+              <div className="input-wrap">
+                <Mail size={17} aria-hidden="true" />
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder={activeRole.placeholder}
+                  value={form.email}
+                  onChange={updateField}
+                  autoComplete="email"
+                  required
+                />
+              </div>
+            </div>
 
-              <button className="submit-button" type="submit" disabled={isSubmitting}>
-                {isSubmitting
-                  ? (isRegistering ? 'Creating account...' : 'Signing in...')
-                  : (isRegistering ? 'Create account' : `Continue as ${activeRole.shortLabel}`)}
-                {!isSubmitting && <ArrowRight size={17} />}
-              </button>
-            </form>
-          </section>
+            <div className="login-field">
+              <div className="password-label">
+                <label htmlFor="password">Password</label>
+                {!isRegistering && (
+                  <button
+                    type="button"
+                    className="quiet-link"
+                    onClick={() => {
+                      setIsSuccess(false)
+                      setError('Contact your EPS administrator to reset your password.')
+                    }}
+                  >
+                    Forgot?
+                  </button>
+                )}
+              </div>
+              <div className="input-wrap">
+                <LockKeyhole size={17} aria-hidden="true" />
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder={isRegistering ? 'Create a password (min 6 chars)' : 'Enter your password'}
+                  value={form.password}
+                  onChange={updateField}
+                  autoComplete={isRegistering ? 'new-password' : 'current-password'}
+                  minLength={isRegistering ? 6 : undefined}
+                  required
+                />
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </div>
 
-          <footer className="login-below-footer">
-            <p className="login-note">
-              {isRegistering ? 'Already have an account?' : 'No account yet?'}{' '}
-              <button type="button" className="quiet-link" onClick={toggleRegisterMode}>
-                {isRegistering ? 'Sign in' : 'Create one'}
-              </button>
-            </p>
+            {error && (
+              <p className={isSuccess ? 'form-success' : 'form-error'} role="alert">
+                {error}
+              </p>
+            )}
+
+            <button className="submit-button" type="submit" disabled={isSubmitting}>
+              {isSubmitting
+                ? (isRegistering ? 'Creating account...' : 'Signing in...')
+                : (isRegistering ? 'Create account' : `Continue as ${activeRole.shortLabel}`)}
+              {!isSubmitting && <ArrowRight size={17} />}
+            </button>
+          </form>
+        </section>
+
+        <footer className="login-below-footer">
+          <p className="login-note">
+            {isRegistering ? 'Already have an account?' : 'No account yet?'}{' '}
+            <button type="button" className="quiet-link" onClick={toggleRegisterMode}>
+              {isRegistering ? 'Sign in' : 'Create one'}
+            </button>
+          </p>
           <p className="login-subnote">
             <ShieldCheck size={14} /> JWT RBAC · Separation of Duties Active
           </p>

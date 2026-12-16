@@ -1,0 +1,8 @@
+target/
+.idea/
+.junie/
+.git/
+*.iml
+*.log
+.env
+.env.*
