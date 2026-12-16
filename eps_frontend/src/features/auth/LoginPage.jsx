@@ -287,15 +287,7 @@ function LoginPage({ onLogin }) {
               <div className="login-field">
                 <div className="password-label">
                   <label htmlFor="enterprise-role">Select Role</label>
-                  {isDemoMode && (
-                    <button
-                      type="button"
-                      className="demo-fill-inline-btn"
-                      onClick={fillActiveDemoCredentials}
-                    >
-                      <Sparkles size={12} /> Demo Fill
-                    </button>
-                  )}
+
                 </div>
                 <select
                   id="enterprise-role"
