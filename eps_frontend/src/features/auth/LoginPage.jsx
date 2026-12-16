@@ -18,7 +18,7 @@ const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true'
 const enterpriseRoles = [
   {
     key: 'EMPLOYEE',
-    label: 'Employee — Requester',
+    label: 'Employee - Requester',
     shortLabel: 'Employee',
     portal: 'employee',
     title: 'Sign in to Procure Flow',
@@ -31,7 +31,7 @@ const enterpriseRoles = [
   },
   {
     key: 'MANAGER',
-    label: 'Manager — Level 1 Approval',
+    label: 'Manager - Level 1 Approval',
     shortLabel: 'Manager',
     portal: 'employee',
     title: 'Sign in as Manager',
@@ -44,7 +44,7 @@ const enterpriseRoles = [
   },
   {
     key: 'FINANCE',
-    label: 'Finance — Level 2 & 3-Way Match',
+    label: 'Finance - Level 2 & 3-Way Match',
     shortLabel: 'Finance',
     portal: 'employee',
     title: 'Sign in as Finance',
@@ -57,7 +57,7 @@ const enterpriseRoles = [
   },
   {
     key: 'PROCUREMENT_HEAD',
-    label: 'Procurement Head — Level 3 Final',
+    label: 'Procurement Head - Level 3 Final',
     shortLabel: 'Procurement Head',
     portal: 'employee',
     title: 'Sign in as Procurement Head',
@@ -70,7 +70,7 @@ const enterpriseRoles = [
   },
   {
     key: 'WAREHOUSE',
-    label: 'Warehouse — GRN & Stock',
+    label: 'Warehouse - GRN & Stock',
     shortLabel: 'Warehouse',
     portal: 'employee',
     title: 'Sign in as Warehouse',
@@ -83,7 +83,7 @@ const enterpriseRoles = [
   },
   {
     key: 'AUDITOR',
-    label: 'Auditor — Read-Only Compliance',
+    label: 'Auditor - Read-Only Compliance',
     shortLabel: 'Auditor',
     portal: 'employee',
     title: 'Sign in as Auditor',
@@ -96,7 +96,7 @@ const enterpriseRoles = [
   },
   {
     key: 'ADMIN',
-    label: 'Admin — System Control',
+    label: 'Admin - System Control',
     shortLabel: 'Admin',
     portal: 'admin',
     title: 'Sign in as Admin',
@@ -109,7 +109,7 @@ const enterpriseRoles = [
   },
   {
     key: 'SUPPLIER',
-    label: 'Supplier — Vendor Portal',
+    label: 'Supplier - Vendor Portal',
     shortLabel: 'Supplier',
     portal: 'supplier',
     title: 'Sign in as Supplier',

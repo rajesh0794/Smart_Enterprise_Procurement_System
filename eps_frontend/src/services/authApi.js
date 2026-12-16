@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const baseURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').trim().replace(/\/+$/, '')
 const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true'
 
 const api = axios.create({
