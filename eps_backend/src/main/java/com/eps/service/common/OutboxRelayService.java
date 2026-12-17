@@ -33,7 +33,6 @@ public class OutboxRelayService {
     private final OutboxEventRepository outboxEventRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final NotificationService notificationService;
-    private final SseNotificationHub sseNotificationHub;
     private final ObjectMapper objectMapper;
 
     @Scheduled(fixedDelay = 4000)
@@ -96,14 +95,6 @@ public class OutboxRelayService {
                 log.debug("Notification/email skipped for user {}: {}", targetUserId, ex.getMessage());
             }
         }
-
-        sseNotificationHub.broadcast("notification", Map.of(
-                "eventId", event.getEventId(),
-                "topic", event.getTopic(),
-                "title", title,
-                "message", message,
-                "status", status
-        ));
     }
 
     private Map<String, Object> parsePayload(String raw) {

@@ -58,7 +58,6 @@ public class ApprovalRuleServiceImpl implements ApprovalRuleService {
     }
 
     private void applyDtoToEntity(ApprovalRuleDto dto, ApprovalRule entity) {
-        entity.setApprovalRuleId(dto.getApprovalRuleId());
         entity.setRuleName(dto.getRuleName());
         entity.setRuleType(dto.getRuleType());
         if (dto.getDepartmentId() != null) {

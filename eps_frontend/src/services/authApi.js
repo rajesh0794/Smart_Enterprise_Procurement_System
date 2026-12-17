@@ -1,7 +1,7 @@
 import axios from 'axios'
 
-const baseURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').trim().replace(/\/+$/, '')
-const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true'
+const baseURL = (import.meta.env?.VITE_API_URL || 'http://localhost:8080').trim().replace(/\/+$/, '')
+const isDemoMode = import.meta.env?.VITE_DEMO_MODE === 'true'
 
 const api = axios.create({
   baseURL,
@@ -33,6 +33,7 @@ const PUBLIC_AUTH_PATHS = [
   '/api/auth/supplier/login',
   '/api/auth/register',
   '/api/auth/refresh',
+  '/api/auth/logout',
 ]
 
 api.interceptors.request.use((config) => {
@@ -45,79 +46,66 @@ api.interceptors.request.use((config) => {
   if (accessToken && !config.headers?.Authorization) {
     config.headers = config.headers || {}
     config.headers.Authorization = `Bearer ${accessToken}`
+    config.sessionToken = accessToken
+    config.sessionEmail = session.email
   }
   return config
 })
 
-let isRefreshing = false
-let queuedRequests = []
+let pendingRefresh
 
-function flushQueue(err, nextToken = null) {
-  queuedRequests.forEach(({ resolve, reject }) => {
-    if (err) reject(err)
-    else resolve(nextToken)
-  })
-  queuedRequests = []
+function updateSession(session) {
+  writeStoredSession(session)
+  window.dispatchEvent(new Event('eps-session-changed'))
+}
+
+async function refreshSession(session) {
+  const token = session.accessToken || session.token
+  const stillCurrent = () => {
+    const current = readStoredSession()
+    return (current?.accessToken || current?.token) === token
+  }
+  try {
+    const { data } = await axios.post(
+      `${baseURL}/api/auth/refresh`,
+      session.refreshToken ? { refreshToken: session.refreshToken } : {},
+      { withCredentials: true },
+    )
+    const accessToken = data.accessToken || data.token
+    if (!stillCurrent() || !accessToken || data.email !== session.email) {
+      throw new Error('Session changed during refresh.')
+    }
+    updateSession({ ...session, ...data, token: accessToken, accessToken })
+    return accessToken
+  } catch (error) {
+    if (stillCurrent() && [401, 403, 423].includes(error.response?.status)) updateSession(null)
+    throw error
+  }
 }
 
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error?.config
-    const status = error?.response?.status
-    const url = originalRequest?.url || ''
+    const request = error.config
+    if (error.response?.status !== 401 || !request?.sessionToken || request._retry) throw error
+    const session = readStoredSession()
+    const token = session?.accessToken || session?.token
+    if (!token || token.startsWith('demo-')) throw error
+    request._retry = true
 
-    if (
-      status === 401 &&
-      originalRequest &&
-      !originalRequest._retry &&
-      !PUBLIC_AUTH_PATHS.some((path) => url.includes(path))
-    ) {
-      const session = readStoredSession()
-      if (!session) return Promise.reject(error)
-      originalRequest._retry = true
-
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          queuedRequests.push({
-            resolve: (token) => {
-              originalRequest.headers = originalRequest.headers || {}
-              originalRequest.headers.Authorization = `Bearer ${token}`
-              resolve(api(originalRequest))
-            },
-            reject,
-          })
+    // Only retry within the same login, including late responses after rotation.
+    if (request.sessionToken === token) {
+      if (pendingRefresh?.token !== token) {
+        const promise = refreshSession(session).finally(() => {
+          if (pendingRefresh?.token === token) pendingRefresh = null
         })
+        pendingRefresh = { token, promise }
       }
-
-      isRefreshing = true
-      try {
-        const res = await axios.post(
-          `${baseURL}/api/auth/refresh`,
-          session?.refreshToken ? { refreshToken: session.refreshToken } : {},
-          { withCredentials: true },
-        )
-        const refreshed = res.data
-        const nextToken = refreshed.accessToken || refreshed.token
-        const nextSession = {
-          ...session,
-          accessToken: nextToken,
-          refreshToken: refreshed.refreshToken || session.refreshToken,
-          token: nextToken,
-        }
-        writeStoredSession(nextSession)
-        flushQueue(null, nextToken)
-        originalRequest.headers = originalRequest.headers || {}
-        originalRequest.headers.Authorization = `Bearer ${nextToken}`
-        return api(originalRequest)
-      } catch (refreshError) {
-        flushQueue(refreshError, null)
-        return Promise.reject(refreshError)
-      } finally {
-        isRefreshing = false
-      }
+      await pendingRefresh.promise
     }
-    return Promise.reject(error)
+    if (request.sessionEmail !== readStoredSession()?.email) throw error
+    delete request.headers.Authorization
+    return api(request)
   },
 )
 
@@ -268,18 +256,13 @@ export async function getPurchaseRequisitionItems() {
   return response.data
 }
 
-export async function getPurchaseRequisitions(token) {
-  const response = await api.get('/api/purchase-requisitions', {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+export async function getPurchaseRequisitions() {
+  const response = await api.get('/api/purchase-requisitions')
   return response.data
 }
 
-export async function getMyPurchaseRequisitions(userId, token) {
-  const response = await api.get('/api/purchase-requisitions', {
-    params: { requestedById: userId },
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+export async function getMyPurchaseRequisitions(userId) {
+  const response = await api.get('/api/purchase-requisitions', { params: { requestedById: userId } })
   return response.data
 }
 
@@ -457,20 +440,35 @@ export async function getPaymentGatewayTransactions() {
 
 export async function initiatePayment(payload) {
   const response = await api.post('/api/payment-gateway/payments', payload)
+  if (response.data?.status !== 'OTP_PENDING' || !response.data.transactionId) {
+    throw new Error(response.data?.message || 'Payment could not be initiated.')
+  }
   return response.data
 }
 
 export async function confirmPaymentOtp(transactionId, otpCode) {
   const response = await api.post(`/api/payment-gateway/payments/${transactionId}/confirm-otp`, { otp: otpCode })
+  if (response.data?.status !== 'SUCCESS') {
+    throw new Error(response.data?.message || 'Payment confirmation failed.')
+  }
   return response.data
 }
 
-export async function uploadStorageFile(key, base64OrContent, contentType = 'application/pdf', isBase64 = false) {
-  const body = isBase64
-    ? { key, base64: base64OrContent, contentType }
-    : { key, content: base64OrContent, contentType }
-  const response = await api.post('/api/storage/upload', body)
-  return response.data
+export async function uploadStorageFile(key, file) {
+  if (!file.size) throw new Error('The selected file is empty.')
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const chunks = []
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)))
+  }
+  const { data } = await api.post('/api/storage/upload', {
+    key,
+    base64: btoa(chunks.join('')),
+    contentType: file.type || 'application/octet-stream',
+  })
+  if (data?.status === 'LOCAL_METADATA_SAVED') return null
+  if (data?.status !== 'UPLOADED' || !data.key) throw new Error('Storage did not confirm the upload.')
+  return data.key
 }
 
 export async function presignStorageGet(key) {

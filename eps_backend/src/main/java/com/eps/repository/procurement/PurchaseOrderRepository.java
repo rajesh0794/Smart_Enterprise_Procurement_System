@@ -8,5 +8,6 @@ import java.util.Optional;
 
 @Repository
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Long> {
+    boolean existsByPurchaseRequisition_RequestId(Long requestId);
     Optional<PurchaseOrder> findByPoNumber(String poNumber);
 }

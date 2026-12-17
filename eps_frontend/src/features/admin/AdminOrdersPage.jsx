@@ -37,6 +37,8 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 }).format(Number(value || 0))
 
+const demoMode = import.meta.env.VITE_DEMO_MODE === 'true'
+
 const initialOrders = [
   {
     poId: 1,
@@ -174,10 +176,10 @@ const normalizeOrder = (po, supplierList) => {
     supplierId: po.supplierId,
     supplierName: matchedSup?.supplierName || po.supplierName || `Supplier #${po.supplierId || 1}`,
     orderDate: po.orderDate || new Date().toISOString().slice(0, 10),
-    expectedDeliveryDate: po.expectedDeliveryDate || '2026-09-10',
+    expectedDeliveryDate: po.expectedDeliveryDate || 'Pending',
     grandTotal: Number(po.grandTotal || po.totalAmount || 0),
-    status: po.status || 'APPROVED',
-    tracking: po.tracking || 'BlueDart Logistics Tracking Linked',
+    status: po.status || 'UNKNOWN',
+    tracking: po.tracking || 'Awaiting tracking details',
     category: po.category || 'Procurement',
   }
 }
@@ -197,7 +199,7 @@ async function loadOrdersViewData({ isEmployee, userId }) {
     let localApprovedPos = []
     try {
       const stored = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
-      localApprovedPos = Array.isArray(stored)
+      localApprovedPos = demoMode && Array.isArray(stored)
         ? stored.filter((lp) => userId && String(lp.requestedById || '') === String(userId))
         : []
     } catch {
@@ -235,21 +237,21 @@ async function loadOrdersViewData({ isEmployee, userId }) {
     getSuppliers().catch(() => null),
     getInvoices().catch(() => null),
   ])
-  let currentSuppliers = initialSuppliers
-  if (Array.isArray(suppliersData) && suppliersData.length > 0) {
-    currentSuppliers = suppliersData.map(normalizeSupplier)
-  }
+  const currentSuppliers = Array.isArray(suppliersData)
+    ? suppliersData.map(normalizeSupplier)
+    : demoMode ? initialSuppliers : []
+  const serverPos = Array.isArray(posData)
+    ? posData.map((po) => normalizeOrder(po, currentSuppliers))
+    : demoMode ? initialOrders : []
 
   let localApprovedPos = []
-  try {
-    localApprovedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
-  } catch {
-    localApprovedPos = []
-  }
-
-  let serverPos = initialOrders
-  if (Array.isArray(posData) && posData.length > 0) {
-    serverPos = posData.map((po) => normalizeOrder(po, currentSuppliers))
+  if (demoMode && !Array.isArray(posData)) {
+    try {
+      const stored = JSON.parse(localStorage.getItem('eps-approved-pos'))
+      if (Array.isArray(stored)) localApprovedPos = stored.filter((po) => po?.poId != null)
+    } catch {
+      // Ignore invalid demo data.
+    }
   }
 
   const merged = [
@@ -260,7 +262,7 @@ async function loadOrdersViewData({ isEmployee, userId }) {
   return {
     orders: merged,
     suppliers: currentSuppliers,
-    invoices: Array.isArray(invsData) && invsData.length > 0 ? invsData : initialInvoices,
+    invoices: Array.isArray(invsData) ? invsData : demoMode ? initialInvoices : [],
   }
 }
 
@@ -270,21 +272,23 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
   })()
   const role = normalizeRole(effectiveSession?.role)
   const isEmployee = role === 'EMPLOYEE'
+  const canPay = role === 'PROCUREMENT_HEAD'
+  const canManage = canPay || role === 'ADMIN' || role === 'SUPER_ADMIN'
   const userId = effectiveSession?.userId || effectiveSession?.id
 
   const [activeTab, setActiveTab] = useState(() => (isEmployee && initialTab === 'SUPPLIERS' ? 'INVOICES' : initialTab))
-  const [orders, setOrders] = useState(() => (isEmployee ? [] : initialOrders))
-  const [suppliers, setSuppliers] = useState(() => (isEmployee ? [] : initialSuppliers))
-  const [invoices, setInvoices] = useState(() => (isEmployee ? [] : initialInvoices))
+  const [orders, setOrders] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [invoices, setInvoices] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
 
   // Payout Modal State
   const [selectedOrderForPayment, setSelectedOrderForPayment] = useState(null)
   const [paymentStep, setPaymentStep] = useState('CONFIG') // CONFIG, MPIN, RECEIPT
   const [paymentMethod, setPaymentMethod] = useState('UPI') // UPI, NEFT, CARD
   const [mpinDigits, setMpinDigits] = useState(['', '', '', ''])
-  const [otpCode, setOtpCode] = useState('123456')
   const [isProcessingPayment, setIsProcessingPayment] = useState(false)
   const [paymentReceipt, setPaymentReceipt] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
@@ -332,12 +336,11 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
 
   // Start Payment Workflow
   const handleOpenPayment = (order) => {
-    if (isEmployee) return
+    if (!canPay) return
     setSelectedOrderForPayment(order)
     setPaymentStep('CONFIG')
     setPaymentMethod('UPI')
     setMpinDigits(['', '', '', ''])
-    setOtpCode('123456')
     setErrorMessage('')
     setPaymentReceipt(null)
   }
@@ -371,10 +374,10 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
 
   // Execute Payout Confirmation
   const handleAuthorizePayout = async () => {
-    if (isEmployee) return
+    if (!canPay) return
     const enteredMpin = mpinDigits.join('')
     if (enteredMpin.length < 4) {
-      setErrorMessage('Please enter your complete 4-digit Admin MPIN.')
+      setErrorMessage('Please enter your complete 4-digit Procurement Head MPIN.')
       return
     }
 
@@ -384,55 +387,37 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
       return
     }
 
+    setError('')
     setIsProcessingPayment(true)
     setErrorMessage('')
 
     try {
       const order = selectedOrderForPayment
-      const supplier = suppliers.find((s) => s.supplierId === (order.supplierId || 1)) || suppliers[0]
+      const supplier = suppliers.find((s) => s.supplierId === order.supplierId)
+      if (!supplier) throw new Error('Supplier details unavailable. Refresh the order before paying.')
 
       // 1. Initiate Payment with Gateway in Backend DB
       const initRes = await initiatePayment({
         purchaseOrderId: order.poId,
-        initiatedById: 5,
+        initiatedById: userId,
         paymentMethod,
         amount: order.grandTotal || order.totalAmount,
       })
 
-      // 2. Confirm with MPIN / Sandbox OTP
-      await confirmPaymentOtp(initRes.transactionId || Date.now(), otpCode)
-
-      // 3. Update Order Status to PAID locally & via API
-      try {
-        await updatePurchaseOrderStatus(order.poId, 'PAID')
-      } catch {
-        // Optimistic
-      }
-
-      try {
-        const storedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
-        const updatedStoredPos = storedPos.map((p) =>
-          p.poId === order.poId || p.poNumber === order.poNumber
-            ? { ...p, status: 'PAID', tracking: 'Payment Settled · BlueDart Shipment Dispatched' }
-            : p
-        )
-        localStorage.setItem('eps-approved-pos', JSON.stringify(updatedStoredPos))
-      } catch {
-        // ignore
-      }
+      const confirmed = await confirmPaymentOtp(initRes.transactionId, enteredMpin)
 
       setOrders((current) =>
         current.map((po) =>
           po.poId === order.poId || po.poNumber === order.poNumber
-            ? { ...po, status: 'PAID', tracking: 'Payment Settled · BlueDart Shipment Dispatched' }
+            ? { ...po, status: 'PAID', tracking: 'Payment settled' }
             : po
         )
       )
 
       // 4. Create receipt data
       const receiptData = {
-        transactionId: `PAY-${paymentMethod}-${Date.now().toString().slice(-6)}`,
-        gatewayReference: initRes.gatewayReference || `PG-EPS-${Date.now().toString(36).toUpperCase()}`,
+        transactionId: confirmed.transactionId,
+        gatewayReference: confirmed.gatewayReference,
         poNumber: order.poNumber || `PO-2026-${order.poId}`,
         supplierName: supplier.supplierName,
         beneficiaryName: supplier.beneficiaryName,
@@ -449,20 +434,27 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
       setPaymentStep('RECEIPT')
       setNotice(`Payment of ${money(receiptData.amount)} successfully disbursed to ${supplier.supplierName}!`)
     } catch (err) {
-      setErrorMessage(err.message || 'Payment authorization failed. Check your MPIN and try again.')
+      setErrorMessage(err.response?.data?.message || err.message || 'Payment authorization failed. Check your MPIN and try again.')
     } finally {
       setIsProcessingPayment(false)
     }
   }
 
   const handleDownloadInvoice = async (invId) => {
-    await downloadInvoiceCsv(invId)
+    setError('')
+    try {
+      await downloadInvoiceCsv(invId)
+    } catch {
+      setError('Invoice download failed. Please try again.')
+      return
+    }
     setNotice(`Downloaded invoice-${invId}.csv successfully.`)
     setTimeout(() => setNotice(''), 4000)
   }
 
   const handleSaveSupplier = async (e) => {
     e.preventDefault()
+    setError('')
     const supplierPayload = {
       supplierName: newSupplier.supplierName,
       supplierCode: `SUP-${String(Date.now()).slice(-3)}`,
@@ -480,9 +472,10 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
       const created = await createSupplier(supplierPayload)
       const normalized = normalizeSupplier({ ...created, ...newSupplier })
       setSuppliers((curr) => [...curr, normalized])
-    } catch {
-      const normalized = normalizeSupplier({ ...supplierPayload, ...newSupplier, supplierId: Date.now() })
-      setSuppliers((curr) => [...curr, normalized])
+    } catch (err) {
+      setShowAddSupplierModal(false)
+      setError(err.response?.data?.message || 'Supplier registration failed. Please try again.')
+      return
     }
 
     setShowAddSupplierModal(false)
@@ -516,19 +509,19 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
           <p>
             {isEmployee
               ? 'View purchase orders, shipment tracking, and vendor invoices linked to your requisitions.'
-              : 'Authorize vendor disbursements via instant UPI & Corporate Bank Gateway with Admin MPIN security.'}
+              : 'Authorize vendor disbursements via instant UPI & Corporate Bank Gateway with Procurement Head MPIN security.'}
           </p>
         </div>
         <div className="heading-actions">
-          {!isEmployee && onNavigate && (
+          {demoMode && canManage && !canPay && onNavigate && (
             <button className="primary-button" type="button" onClick={() => onNavigate('payment')}>
-              <CreditCard size={15} /> Secure Checkout Screen
+              <CreditCard size={15} /> Demo Checkout
             </button>
           )}
           <button className="quiet-button" type="button" onClick={fetchData} disabled={isLoading}>
             <RefreshCw size={15} className={isLoading ? 'spin-icon' : ''} /> Refresh
           </button>
-          {!isEmployee && (
+          {canManage && (
             <button className="secondary-button" type="button" onClick={() => setShowAddSupplierModal(true)}>
               <Plus size={16} /> Add Supplier Bank/UPI
             </button>
@@ -536,6 +529,12 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
         </div>
       </div>
 
+      {error && (
+        <div className="error-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')}><X size={15} /></button>
+        </div>
+      )}
       {/* Notice Banner */}
       {notice && (
         <div className="success-banner">
@@ -606,7 +605,7 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
               <span>Grand Total</span>
               <span>Shipment Logistics</span>
               <span>Status</span>
-              {!isEmployee && <span style={{ textAlign: 'right' }}>Admin Payout Action</span>}
+              {!isEmployee && <span style={{ textAlign: 'right' }}>Order Action</span>}
             </div>
 
             {orders.length === 0 ? (
@@ -614,9 +613,9 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
             ) : (
               orders.map((po) => {
                 const supplier = suppliers.find((s) => s.supplierId === (po.supplierId || 1)) || suppliers[0] || null
-                const isApproved = po.status === 'APPROVED'
+                const isApproved = ['APPROVED', 'RECEIVED'].includes(po.status)
                 const isPaid = po.status === 'PAID'
-                const displayStatus = isEmployee && isPaid ? 'DELIVERED' : (po.status || 'SUBMITTED')
+                const displayStatus = po.status || 'SUBMITTED'
                 return (
                   <div
                     className="v-table-row"
@@ -647,7 +646,7 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
                     </div>
                     {!isEmployee && (
                       <div style={{ textAlign: 'right' }}>
-                        {isApproved ? (
+                        {isApproved && canPay ? (
                           <button
                             className="primary-button sm-button payout-btn"
                             type="button"
@@ -657,23 +656,28 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
                           </button>
                         ) : isPaid ? (
                           <span className="paid-tag">
-                            <Check size={12} /> Settled via UPI
+                            <Check size={12} /> Paid
                           </span>
-                        ) : (
+                        ) : canManage && ['CREATED', 'SUBMITTED'].includes(po.status) ? (
                           <button
                             className="quiet-button sm-button"
                             type="button"
-                            onClick={() => {
-                              updatePurchaseOrderStatus(po.poId, 'APPROVED')
-                              setOrders((curr) =>
-                                curr.map((p) => (p.poId === po.poId ? { ...p, status: 'APPROVED' } : p))
-                              )
-                              setNotice(`PO #${po.poId} approved. You can now disburse payment with Admin MPIN.`)
+                            onClick={async () => {
+                              try {
+                                setError('')
+                                const updated = await updatePurchaseOrderStatus(po.poId, 'APPROVED')
+                                setOrders((curr) =>
+                                  curr.map((p) => (p.poId === po.poId ? { ...p, status: updated.status } : p))
+                                )
+                                setNotice(`PO #${po.poId} approved.`)
+                              } catch (err) {
+                                setError(err.response?.data?.message || 'Approval failed.')
+                              }
                             }}
                           >
                             Approve PO
                           </button>
-                        )}
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -1050,7 +1054,7 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
                   <div className="mpin-lock-icon">
                     <KeyRound size={24} />
                   </div>
-                  <h3 style={{ margin: '0 0 6px', color: '#29221E', fontSize: '16px' }}>Enter 4-Digit Admin MPIN</h3>
+                  <h3 style={{ margin: '0 0 6px', color: '#29221E', fontSize: '16px' }}>Enter 4-Digit Procurement Head MPIN</h3>
                   <p style={{ margin: 0, fontSize: '13px', color: '#71645C' }}>
                     Authorize release of{' '}
                     <strong>
@@ -1118,7 +1122,7 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
                 {/* Sandbox OTP Helper */}
                 <div className="sandbox-otp-hint">
                   <span>
-                    🔒 Sandbox OTP Pre-configured: <code>{otpCode}</code> (or enter 4-digit MPIN)
+                    Demo MPIN: 1234
                   </span>
                   <button
                     type="button"

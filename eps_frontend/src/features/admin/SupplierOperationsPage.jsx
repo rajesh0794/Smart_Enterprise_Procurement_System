@@ -60,6 +60,7 @@ function SupplierOperationsPage({ session }) {
   const [responseNote, setResponseNote] = useState('')
 
   // Invoice upload modal
+  const [invoiceBusy, setInvoiceBusy] = useState(false)
   const [invoiceOrder, setInvoiceOrder] = useState(null)
   const [invForm, setInvForm] = useState({
     invoiceNumber: '',
@@ -134,15 +135,21 @@ function SupplierOperationsPage({ session }) {
   }
 
   const handlePdfSelect = async (e) => {
-    const file = e.target.files?.[0]
+    const input = e.target
+    const file = input.files?.[0]
+    setInvForm((f) => ({ ...f, pdfFileKey: '', pdfFileName: '' }))
     if (!file) return
-    const key = `invoices/${Date.now()}-${file.name}`
+    setInvoiceBusy(true)
+    setError('')
     try {
-      await uploadStorageFile(key, `Invoice PDF ${file.name}`, 'application/pdf')
-    } catch {
-      // metadata saved
+      const key = await uploadStorageFile(`invoices/${Date.now()}-${file.name}`, file)
+      setInvForm((f) => ({ ...f, pdfFileKey: key, pdfFileName: file.name }))
+    } catch (err) {
+      input.value = ''
+      setError(err.response?.data?.message || err.message || 'Invoice PDF upload failed.')
+    } finally {
+      setInvoiceBusy(false)
     }
-    setInvForm((f) => ({ ...f, pdfFileKey: key, pdfFileName: file.name }))
   }
 
   const openInvoiceUpload = (po) => {
@@ -160,7 +167,8 @@ function SupplierOperationsPage({ session }) {
 
   const submitInvoice = async (e) => {
     e.preventDefault()
-    if (!invoiceOrder) return
+    if (!invoiceOrder || invoiceBusy) return
+    setInvoiceBusy(true)
     setError('')
     const total = Number(invForm.totalAmount || 0)
     const subtotal = Math.round((total / 1.18) * 100) / 100
@@ -176,8 +184,8 @@ function SupplierOperationsPage({ session }) {
         discount: 0,
         totalAmount: total,
         qtyInvoiced: Number(invForm.qtyInvoiced || 1),
-        pdfFileKey: invForm.pdfFileKey || `invoices/${invForm.invoiceNumber}.pdf`,
-        pdfFileName: invForm.pdfFileName || `${invForm.invoiceNumber}.pdf`,
+        pdfFileKey: invForm.pdfFileKey || null,
+        pdfFileName: invForm.pdfFileName || null,
         status: 'PENDING',
       })
       setNotice(`Invoice ${saved.invoiceNumber} uploaded and linked to ${invoiceOrder.poNumber}.`)
@@ -185,6 +193,8 @@ function SupplierOperationsPage({ session }) {
       loadData()
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to upload invoice.')
+    } finally {
+      setInvoiceBusy(false)
     }
   }
 
@@ -295,7 +305,7 @@ function SupplierOperationsPage({ session }) {
                     <td className="mono">{inv.poNumber}</td>
                     <td>{inv.invoiceDate}</td>
                     <td><strong>{money(inv.totalAmount)}</strong></td>
-                    <td><small><FileText size={13} style={{ display: 'inline' }} /> {inv.pdfFileName || 'Attached'}</small></td>
+                    <td><small><FileText size={13} style={{ display: 'inline' }} /> {inv.pdfFileName || 'No PDF'}{inv.pdfFileName && !inv.pdfFileKey && ' (filename only)'}</small></td>
                     <td><span className="soft-pill">{inv.matchStatus || 'PENDING'}</span></td>
                     <td><StatusBadge status={inv.status} /></td>
                   </tr>
@@ -347,7 +357,7 @@ function SupplierOperationsPage({ session }) {
       )}
 
       {invoiceOrder && (
-        <div className="eps-modal-backdrop" onClick={() => setInvoiceOrder(null)}>
+        <div className="eps-modal-backdrop" onClick={() => !invoiceBusy && setInvoiceOrder(null)}>
           <div className="eps-modal-card" onClick={(e) => e.stopPropagation()}>
             <h2>Upload Invoice · {invoiceOrder.poNumber}</h2>
             <form onSubmit={submitInvoice} style={{ display: 'grid', gap: '10px', marginTop: '12px' }}>
@@ -355,10 +365,12 @@ function SupplierOperationsPage({ session }) {
               <label>Invoice Date<input type="date" className="form-control" value={invForm.invoiceDate} onChange={(e) => setInvForm({ ...invForm, invoiceDate: e.target.value })} required /></label>
               <label>Total Amount (INR)<input type="number" step="0.01" className="form-control" value={invForm.totalAmount} onChange={(e) => setInvForm({ ...invForm, totalAmount: e.target.value })} required /></label>
               <label>Quantity Billed<input type="number" min="1" className="form-control" value={invForm.qtyInvoiced} onChange={(e) => setInvForm({ ...invForm, qtyInvoiced: e.target.value })} required /></label>
-              <label>Invoice PDF (S3 Storage)<input type="file" accept=".pdf" className="form-control" onChange={handlePdfSelect} /></label>
+              <label>Invoice PDF (S3 Storage)<input type="file" accept=".pdf" className="form-control" disabled={invoiceBusy} onChange={handlePdfSelect} /></label>
+              {error && <p role="alert">{error}</p>}
+              {invForm.pdfFileName && !invForm.pdfFileKey && <small>Storage unavailable. Only the filename will be saved.</small>}
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button type="submit" className="primary-button">Submit Invoice to Finance</button>
-                <button type="button" className="quiet-button" onClick={() => setInvoiceOrder(null)}>Cancel</button>
+                <button type="submit" className="primary-button" disabled={invoiceBusy}>Submit Invoice to Finance</button>
+                <button type="button" className="quiet-button" onClick={() => !invoiceBusy && setInvoiceOrder(null)}>Cancel</button>
               </div>
             </form>
           </div>

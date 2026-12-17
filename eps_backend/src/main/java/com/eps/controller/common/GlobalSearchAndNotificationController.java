@@ -1,22 +1,18 @@
 package com.eps.controller.common;
 
-import com.eps.entity.common.Notification;
 import com.eps.entity.common.OutboxEvent;
 import com.eps.exception.ResourceNotFoundException;
 import com.eps.repository.catalog.ProductRepository;
-import com.eps.repository.common.NotificationRepository;
 import com.eps.repository.common.OutboxEventRepository;
 import com.eps.repository.procurement.PurchaseOrderRepository;
 import com.eps.repository.procurement.PurchaseRequisitionRepository;
 import com.eps.repository.supplier.SupplierRepository;
 import com.eps.service.common.OutboxRelayService;
-import com.eps.service.common.SseNotificationHub;
+import com.eps.security.RequisitionAccess;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.*;
 
@@ -25,13 +21,12 @@ import java.util.*;
 @RequiredArgsConstructor
 public class GlobalSearchAndNotificationController {
 
+    private final RequisitionAccess access;
     private final ProductRepository productRepository;
     private final SupplierRepository supplierRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final PurchaseRequisitionRepository requisitionRepository;
-    private final NotificationRepository notificationRepository;
     private final OutboxEventRepository outboxEventRepository;
-    private final SseNotificationHub sseNotificationHub;
     private final OutboxRelayService outboxRelayService;
 
     @GetMapping("/search")
@@ -60,7 +55,10 @@ public class GlobalSearchAndNotificationController {
                 .map(po -> Map.<String, Object>of("id", po.getPoId(), "title", po.getPoNumber(), "subtitle", po.getStatus()))
                 .toList();
 
-        var reqs = requisitionRepository.findAll().stream()
+        var actor = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean supplier = actor.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_SUPPLIER"));
+        var reqs = supplier ? List.of() : requisitionRepository.findAll().stream()
+                .filter(access.visible())
                 .filter(r -> contains(r.getRequestNumber(), term) || contains(r.getRemarks(), term) || contains(r.getStatus(), term))
                 .limit(6)
                 .map(r -> Map.<String, Object>of("id", r.getRequestId(), "title", r.getRequestNumber(), "subtitle", r.getStatus()))
@@ -72,30 +70,6 @@ public class GlobalSearchAndNotificationController {
         out.put("purchaseOrders", orders);
         out.put("requisitions", reqs);
         return out;
-    }
-
-    @GetMapping("/notifications/unread-count")
-    @Transactional(readOnly = true)
-    public Map<String, Long> unreadCount(@RequestParam(required = false) Long userId) {
-        long count = notificationRepository.findAll().stream()
-                .filter(n -> !Boolean.TRUE.equals(n.getIsRead()))
-                .filter(n -> userId == null || (n.getUser() != null && Objects.equals(n.getUser().getUserId(), userId)))
-                .count();
-        return Map.of("unreadCount", count);
-    }
-
-    @PatchMapping("/notifications/{id}/read")
-    @Transactional
-    public Notification markAsRead(@PathVariable Long id) {
-        Notification notification = notificationRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Notification not found with id: " + id));
-        notification.setIsRead(true);
-        return notificationRepository.save(notification);
-    }
-
-    @GetMapping(value = "/notifications/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamNotifications() {
-        return sseNotificationHub.register();
     }
 
     @GetMapping("/outbox-events")

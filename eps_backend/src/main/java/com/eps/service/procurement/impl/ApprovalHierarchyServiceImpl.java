@@ -60,7 +60,6 @@ public class ApprovalHierarchyServiceImpl implements ApprovalHierarchyService {
     }
 
     private void applyDtoToEntity(ApprovalHierarchyDto dto, ApprovalHierarchy entity) {
-        entity.setApprovalHierarchyId(dto.getApprovalHierarchyId());
         if (dto.getDepartmentId() != null) {
             entity.setDepartment(departmentRepository.findById(dto.getDepartmentId())
                 .orElseThrow(() -> new EntityNotFoundException("Department not found with id: " + dto.getDepartmentId())));

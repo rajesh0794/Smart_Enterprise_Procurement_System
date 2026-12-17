@@ -60,7 +60,6 @@ public class InvoiceItemServiceImpl implements InvoiceItemService {
     }
 
     private void applyDtoToEntity(InvoiceItemDto dto, InvoiceItem entity) {
-        entity.setInvoiceItemId(dto.getInvoiceItemId());
         if (dto.getInvoiceId() != null) {
             entity.setInvoice(invoiceRepository.findById(dto.getInvoiceId())
                 .orElseThrow(() -> new EntityNotFoundException("Invoice not found with id: " + dto.getInvoiceId())));

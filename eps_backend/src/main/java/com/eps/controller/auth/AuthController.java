@@ -48,7 +48,7 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(
-            @RequestBody(required = false) RegisterRequest request,
+            @Valid @RequestBody(required = false) RegisterRequest request,
             HttpServletResponse response) {
         if (request == null) {
             return ResponseEntity.badRequest().build();
@@ -60,7 +60,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
-            @RequestBody(required = false) LoginRequest request,
+            @Valid @RequestBody(required = false) LoginRequest request,
             HttpServletRequest httpRequest,
             HttpServletResponse response) {
         if (request == null) {
@@ -85,7 +85,7 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("isAuthenticated() and !hasRole('SUPPLIER')")
     public ResponseEntity<Map<String, String>> changePassword(
             @RequestBody Map<String, String> body,
             Authentication authentication) {

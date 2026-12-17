@@ -57,7 +57,6 @@ public class RoleServiceImpl implements RoleService {
     }
 
     private void applyDtoToEntity(RoleDto dto, Role entity) {
-        entity.setRoleId(dto.getRoleId());
         entity.setRoleName(dto.getRoleName());
         entity.setDescription(dto.getDescription());
         entity.setCreatedAt(dto.getCreatedAt());

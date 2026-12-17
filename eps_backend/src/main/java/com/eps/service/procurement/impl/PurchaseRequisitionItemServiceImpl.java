@@ -9,6 +9,7 @@ import com.eps.service.procurement.PurchaseRequisitionItemService;
 import com.eps.repository.catalog.ProductRepository;
 import com.eps.repository.procurement.PurchaseRequisitionRepository;
 import jakarta.persistence.EntityNotFoundException;
+import com.eps.security.RequisitionAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ import java.util.stream.Collectors;
 @Transactional
 public class PurchaseRequisitionItemServiceImpl implements PurchaseRequisitionItemService {
 
+    private final RequisitionAccess access;
     private final PurchaseRequisitionItemRepository repository;
     private final PurchaseRequisitionRepository purchaseRequisitionRepository;
     private final ProductRepository productRepository;
@@ -30,6 +32,7 @@ public class PurchaseRequisitionItemServiceImpl implements PurchaseRequisitionIt
     public PurchaseRequisitionItemDto create(PurchaseRequisitionItemDto dto) {
         PurchaseRequisitionItem entity = new PurchaseRequisitionItem();
         applyDtoToEntity(dto, entity);
+        access.requireOwner(entity.getPurchaseRequisition());
         PurchaseRequisitionItem saved = repository.save(entity);
         return toDto(saved);
     }
@@ -38,6 +41,8 @@ public class PurchaseRequisitionItemServiceImpl implements PurchaseRequisitionIt
     public PurchaseRequisitionItemDto update(Long id, PurchaseRequisitionItemDto dto) {
         PurchaseRequisitionItem entity = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseRequisitionItem not found with id: " + id));
+        access.requireOwner(entity.getPurchaseRequisition());
+        dto.setPurchaseRequisitionId(null);
         applyDtoToEntity(dto, entity);
         PurchaseRequisitionItem saved = repository.save(entity);
         return toDto(saved);
@@ -47,19 +52,27 @@ public class PurchaseRequisitionItemServiceImpl implements PurchaseRequisitionIt
     @Transactional(readOnly = true)
     public PurchaseRequisitionItemDto getById(Long id) {
         return repository.findById(id)
-                .map(this::toDto)
+                .map(item -> {
+                    access.requireVisible(item.getPurchaseRequisition());
+                    return toDto(item);
+                })
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseRequisitionItem not found with id: " + id));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PurchaseRequisitionItemDto> getAll() {
-        return repository.findAll().stream().map(this::toDto).collect(Collectors.toList());
+        var visible = access.visible();
+        return repository.findAll().stream().filter(item -> visible.test(item.getPurchaseRequisition()))
+                .map(this::toDto).collect(Collectors.toList());
     }
 
     @Override
     public void delete(Long id) {
-        repository.deleteById(id);
+        var item = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Purchase requisition item not found."));
+        access.requireOwner(item.getPurchaseRequisition());
+        repository.delete(item);
     }
 
     private void applyDtoToEntity(PurchaseRequisitionItemDto dto, PurchaseRequisitionItem entity) {

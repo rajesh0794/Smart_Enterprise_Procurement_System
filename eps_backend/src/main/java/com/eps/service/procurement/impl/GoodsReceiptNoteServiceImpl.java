@@ -81,8 +81,13 @@ public class GoodsReceiptNoteServiceImpl implements GoodsReceiptNoteService {
         }
 
         if (po != null) {
-            po.setStatus(isPartial ? "PARTIALLY_RECEIVED" : "RECEIVED");
-            purchaseOrderRepository.save(po);
+            if ("PAYMENT_PENDING".equalsIgnoreCase(po.getStatus())) {
+                throw new IllegalStateException("Complete the pending payment before recording a receipt.");
+            }
+            if (!"PAID".equalsIgnoreCase(po.getStatus())) {
+                po.setStatus(isPartial ? "PARTIALLY_RECEIVED" : "RECEIVED");
+                purchaseOrderRepository.save(po);
+            }
 
             // Notify Finance users & requester via notification + outbox
             String title = isPartial

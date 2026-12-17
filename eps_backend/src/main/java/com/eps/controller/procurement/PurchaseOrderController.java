@@ -58,11 +58,13 @@ public class PurchaseOrderController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('PROCUREMENT_HEAD','ADMIN','SUPER_ADMIN')")
     public ResponseEntity<PurchaseOrderDto> update(@PathVariable Long id, @RequestBody PurchaseOrderDto dto) {
         return ResponseEntity.ok(service.update(id, dto));
     }
 
     @RequestMapping(value = "/{id}/status", method = {RequestMethod.PATCH, RequestMethod.POST})
+    @PreAuthorize("hasAnyRole('PROCUREMENT_HEAD','ADMIN','SUPER_ADMIN')")
     public ResponseEntity<PurchaseOrderDto> updateStatus(@PathVariable Long id,
                                                            @RequestBody PurchaseOrderStatusRequest request) {
         return ResponseEntity.ok(service.updateOrderStatusAndNotifySupplier(id, request));
@@ -74,6 +76,7 @@ public class PurchaseOrderController {
     }
 
     @PostMapping("/by-number/{poNumber}/status")
+    @PreAuthorize("hasAnyRole('PROCUREMENT_HEAD','ADMIN','SUPER_ADMIN')")
     public ResponseEntity<PurchaseOrderDto> updateStatusByPoNumber(@PathVariable String poNumber,
                                                                      @RequestBody PurchaseOrderStatusRequest request) {
         return ResponseEntity.ok(service.updateStatusByPoNumber(poNumber, request.getStatus()));

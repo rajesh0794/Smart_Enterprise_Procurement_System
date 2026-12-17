@@ -60,7 +60,6 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     private void applyDtoToEntity(InventoryDto dto, Inventory entity) {
-        entity.setInventoryId(dto.getInventoryId());
         if (dto.getWarehouseId() != null) {
             entity.setWarehouse(warehouseRepository.findById(dto.getWarehouseId())
                 .orElseThrow(() -> new EntityNotFoundException("Warehouse not found with id: " + dto.getWarehouseId())));

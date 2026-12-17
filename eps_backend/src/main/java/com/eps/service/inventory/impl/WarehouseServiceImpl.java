@@ -59,7 +59,6 @@ public class WarehouseServiceImpl implements WarehouseService {
     }
 
     private void applyDtoToEntity(WarehouseDto dto, Warehouse entity) {
-        entity.setWarehouseId(dto.getWarehouseId());
         entity.setWarehouseName(dto.getWarehouseName());
         entity.setWarehouseCode(dto.getWarehouseCode());
         entity.setLocation(dto.getLocation());

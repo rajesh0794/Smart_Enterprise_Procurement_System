@@ -63,7 +63,6 @@ public class StockMovementServiceImpl implements StockMovementService {
     }
 
     private void applyDtoToEntity(StockMovementDto dto, StockMovement entity) {
-        entity.setMovementId(dto.getMovementId());
         if (dto.getWarehouseId() != null) {
             entity.setWarehouse(warehouseRepository.findById(dto.getWarehouseId())
                 .orElseThrow(() -> new EntityNotFoundException("Warehouse not found with id: " + dto.getWarehouseId())));

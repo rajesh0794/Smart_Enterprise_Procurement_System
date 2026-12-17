@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import {
   ArrowRight,
@@ -26,13 +26,6 @@ import EpsLogo from './components/common/EpsLogo'
 import LoginPage from './features/auth/LoginPage'
 import CatalogPage from './features/catalog/CatalogPage'
 import DashboardPage from './features/dashboard/DashboardPage'
-import AdminDashboardPage from './features/admin/AdminDashboardPage'
-import ProductVerificationPage from './features/admin/ProductVerificationPage'
-import AdminReportsPage from './features/admin/AdminReportsPage'
-import AdminApprovalsPage from './features/admin/AdminApprovalsPage'
-import AdminOrdersPage from './features/admin/AdminOrdersPage'
-import SecureCheckoutPage from './features/admin/SecureCheckoutPage'
-import SupplierOperationsPage from './features/admin/SupplierOperationsPage'
 import {
   AdminConfigPage,
   AdminHealthPage,
@@ -60,7 +53,8 @@ import {
   getNotifications,
   getPurchaseRequisitions,
   getPurchaseRequisitionItems,
-  getUnreadNotificationCount,
+  readStoredSession,
+  writeStoredSession,
   globalSearch,
   logoutUser,
   markNotificationRead,
@@ -68,6 +62,14 @@ import {
   updatePurchaseRequisitionStatus,
   uploadStorageFile,
 } from './services/authApi'
+
+const AdminOrdersPage = lazy(() => import('./features/admin/AdminOrdersPage'))
+const SecureCheckoutPage = lazy(() => import('./features/admin/SecureCheckoutPage'))
+const SupplierOperationsPage = lazy(() => import('./features/admin/SupplierOperationsPage'))
+const AdminDashboardPage = lazy(() => import('./features/admin/AdminDashboardPage'))
+const ProductVerificationPage = lazy(() => import('./features/admin/ProductVerificationPage'))
+const AdminReportsPage = lazy(() => import('./features/admin/AdminReportsPage'))
+const AdminApprovalsPage = lazy(() => import('./features/admin/AdminApprovalsPage'))
 
 const money = (value) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -154,6 +156,9 @@ function PageHeader({ eyebrow, title, description, action }) {
   )
 }
 
+const normalizeCategory = (value) => String(value || '').trim().toLowerCase().replace(/s$/, '')
+const displayCategoryName = (categoryName) => normalizeCategory(categoryName) === 'laptop' ? 'Laptops' : categoryName
+
 function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
@@ -184,6 +189,8 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
     secondQuotationKey: '',
     secondQuotationName: '',
   })
+  const [uploading, setUploading] = useState(false)
+  const [fileVersion, setFileVersion] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -192,8 +199,6 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   const gstAmount = Math.round(subtotal * 0.18)
   const total = subtotal + gstAmount
   const requiresSecondQuote = total > 500000
-  const normalizeCategory = (value) => String(value || '').trim().toLowerCase().replace(/s$/, '')
-  const displayCategoryName = (categoryName) => normalizeCategory(categoryName) === 'laptop' ? 'Laptops' : categoryName
   const selectedCategory = categories.find((category) => normalizeCategory(category.categoryName) === normalizeCategory(form.category))
   const selectedDepartment = departments.find((department) =>
     (form.departmentId && String(department.departmentId) === String(form.departmentId)) ||
@@ -326,23 +331,30 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   }
 
   const handleQuotationUpload = async (e, slot = 'primary') => {
-    const file = e.target.files?.[0]
+    const input = e.target
+    const file = input.files?.[0]
+    const prefix = slot === 'primary' ? 'quotationFile' : 'secondQuotation'
+    const attach = (name, key) => setForm((cur) => ({
+      ...cur, [prefix + 'Name']: name, [prefix + 'Key']: key,
+    }))
+    attach('', '')
     if (!file) return
-    const key = `quotations/${Date.now()}-${file.name}`
+    setUploading(true)
+    setError('')
     try {
-      await uploadStorageFile(key, `Quotation PDF ${file.name}`, 'application/pdf')
-    } catch {
-      // metadata captured cleanly
-    }
-    if (slot === 'primary') {
-      setForm((cur) => ({ ...cur, quotationFileKey: key, quotationFileName: file.name }))
-    } else {
-      setForm((cur) => ({ ...cur, secondQuotationKey: key, secondQuotationName: file.name }))
+      const key = await uploadStorageFile(`quotations/${Date.now()}-${file.name}`, file)
+      attach(file.name, key)
+    } catch (err) {
+      input.value = ''
+      setError(err.response?.data?.message || err.message || 'Quotation upload failed.')
+    } finally {
+      setUploading(false)
     }
   }
 
   const submit = async (event, saveAsDraft = false) => {
     event?.preventDefault()
+    if (uploading || isSubmitting) return
     if (!saveAsDraft && requiresSecondQuote && !form.secondQuotationName) {
       setError('Requisitions above ₹5,00,000 require a mandatory second quotation PDF.')
       return
@@ -397,6 +409,7 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
       setNotice(saveAsDraft
         ? `${savedRequest.requestNumber} saved as draft.`
         : `${savedRequest.requestNumber} submitted to Manager Anita Rao for Level 1 review.`)
+      setFileVersion((version) => version + 1)
       setForm((cur) => ({ ...cur, justification: '', remarks: '', quantity: 1, quotationFileKey: '', quotationFileName: '', secondQuotationKey: '', secondQuotationName: '' }))
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'The request could not be saved to backend.')
@@ -505,14 +518,14 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
               </label>
               <label>
                 Quotation PDF (S3 Storage)
-                <input type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'primary')} />
-                {form.quotationFileName && <small style={{ color: '#15803D' }}>Attached: {form.quotationFileName}</small>}
+                <input key={fileVersion} disabled={uploading || isSubmitting} type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'primary')} />
+                {form.quotationFileName && <small>{form.quotationFileKey ? 'Attached' : 'Storage unavailable. Filename only'} · {form.quotationFileName}</small>}
               </label>
               {requiresSecondQuote && (
                 <label>
                   Second Quotation PDF (Mandatory &gt; ₹5,00,000)
-                  <input type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'second')} required />
-                  {form.secondQuotationName && <small style={{ color: '#15803D' }}>Attached: {form.secondQuotationName}</small>}
+                  <input key={fileVersion} disabled={uploading || isSubmitting} type="file" accept=".pdf" onChange={(e) => handleQuotationUpload(e, 'second')} required />
+                  {form.secondQuotationName && <small>{form.secondQuotationKey ? 'Attached' : 'Storage unavailable. Filename only'} · {form.secondQuotationName}</small>}
                 </label>
               )}
             </div>
@@ -563,11 +576,11 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
               <Package size={15} /> Grand total (incl. GST)<strong>{money(total)}</strong>
             </span>
           </div>
-          <button className="primary-button full" type="submit" disabled={isSubmitting || total <= 0}>
-            {isSubmitting ? 'Submitting...' : 'Submit requisition'}
+          <button className="primary-button full" type="submit" disabled={uploading || isSubmitting || total <= 0}>
+            {uploading ? 'Uploading...' : isSubmitting ? 'Submitting...' : 'Submit requisition'}
             <ArrowRight size={17} />
           </button>
-          <button className="secondary-button full" type="button" disabled={isSubmitting} onClick={() => submit(null, true)}>
+          <button className="secondary-button full" type="button" disabled={uploading || isSubmitting} onClick={() => submit(null, true)}>
             Save as draft
           </button>
         </aside>
@@ -825,7 +838,7 @@ function Workspace({ session, onLogout }) {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('eps-theme') === 'dark')
   const [toastMsg, setToastMsg] = useState('')
   const [notifications, setNotifications] = useState([])
-  const [unreadCount, setUnreadCount] = useState(0)
+  const unreadCount = notifications.filter((n) => !n.isRead).length
   const [notifOpen, setNotifOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -916,32 +929,25 @@ function Workspace({ session, onLogout }) {
   }, [paletteQuery, paletteOpen])
 
   useEffect(() => {
-    Promise.all([
-      getNotifications(),
-      getUnreadNotificationCount(session?.userId || session?.id),
-    ]).then(([list, count]) => {
-      setNotifications(list)
-      setUnreadCount(count || list.filter((n) => !n.isRead).length)
+    if (isSupplier) return
+    let active = true
+    getNotifications().then((list) => {
+      if (!active) return
+      setNotifications((current) => {
+        const ids = new Set(list.map((n) => n.notificationId))
+        return [...current.filter((n) => !ids.has(n.notificationId)), ...list]
+      })
     })
-
-    const unsubscribe = subscribeToLiveNotifications(
-      session?.accessToken || session?.token,
-      (evt) => {
-        setNotifications((prev) => [
-          {
-            notificationId: evt.eventId || Date.now(),
-            title: evt.title || 'Live Procurement Event',
-            message: evt.message || evt.topic || 'Workflow updated.',
-            isRead: false,
-          },
-          ...prev,
-        ])
-        setUnreadCount((c) => c + 1)
-        showToast(evt.title || 'Procurement notification received')
-      },
-    )
-    return unsubscribe
-  }, [session?.userId, session?.id, session?.accessToken, session?.token, reloadTick])
+    const unsubscribe = subscribeToLiveNotifications(session?.accessToken || session?.token, (evt) => {
+      if (!active || !evt.notificationId) return
+      setNotifications((prev) => [evt, ...prev.filter((n) => n.notificationId !== evt.notificationId)])
+      showToast(evt.title || 'Procurement notification received')
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [isSupplier, session?.accessToken, session?.token, reloadTick])
 
   useEffect(() => {
     if (isSupplier) {
@@ -950,11 +956,11 @@ function Workspace({ session, onLogout }) {
 
     let isCurrent = true
     const requestLoader = canApproveAll
-      ? getPurchaseRequisitions(session?.accessToken || session?.token)
-      : getMyPurchaseRequisitions(session?.userId, session?.accessToken || session?.token)
+      ? getPurchaseRequisitions()
+      : getMyPurchaseRequisitions(session?.userId)
 
     Promise.all([
-      requestLoader.catch(() => []),
+      requestLoader,
       getPurchaseRequisitionItems().catch(() => []),
     ])
       .then(([reqData, itemsData]) => {
@@ -984,7 +990,9 @@ function Workspace({ session, onLogout }) {
           setRequests(apiRequests)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (isCurrent) showToast('Unable to refresh requisitions. Please try again.')
+      })
       .finally(() => {
         if (isCurrent) setIsLoadingRequests(false)
       })
@@ -1023,30 +1031,20 @@ function Workspace({ session, onLogout }) {
   }
 
   const handleMarkNotificationRead = async (id) => {
-    setNotifications((prev) => {
-      const target = prev.find((n) => (n.notificationId || n.id) === id)
-      if (target && !target.isRead) {
-        setUnreadCount((c) => Math.max(0, c - 1))
-      }
-      return prev.map((n) => ((n.notificationId || n.id) === id ? { ...n, isRead: true } : n))
-    })
     try {
       await markNotificationRead(id)
+      setNotifications((prev) => prev.map((n) => n.notificationId === id ? { ...n, isRead: true } : n))
+      return true
     } catch {
-      // Keep optimistic read state when offline/demo
+      showToast('Could not mark notification as read.')
+      return false
     }
   }
 
   const handleMarkAllNotificationsRead = async () => {
-    const unreadIds = notifications
-      .filter((n) => !n.isRead)
-      .map((n) => n.notificationId || n.id)
-      .filter(Boolean)
-    if (!unreadIds.length) return
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
-    setUnreadCount(0)
-    await Promise.allSettled(unreadIds.map((id) => markNotificationRead(id)))
-    showToast('All notifications marked as read')
+    const unread = notifications.filter((n) => !n.isRead)
+    const results = await Promise.all(unread.map((n) => handleMarkNotificationRead(n.notificationId)))
+    if (results.every(Boolean)) showToast('All notifications marked as read')
   }
 
   const getProcurementTargetView = () => {
@@ -1091,7 +1089,7 @@ function Workspace({ session, onLogout }) {
     }
   }, [requests, unreadCount])
 
-  const view = useMemo(() => {
+  const renderView = () => {
     const approvalsEl = (
       <AdminApprovalsPage
         session={session}
@@ -1126,7 +1124,8 @@ function Workspace({ session, onLogout }) {
         onNavigate={navigate}
       />
     )
-    const paymentsEl = isEmployee ? dashboardEl : <SecureCheckoutPage onNavigate={navigate} />
+    const demoCheckout = import.meta.env.VITE_DEMO_MODE === 'true' && isAdmin
+    const paymentsEl = demoCheckout ? <SecureCheckoutPage onNavigate={navigate} /> : ordersEl
 
     const views = {
       'admin-dashboard': <AdminDashboardPage session={session} requests={requests} onNavigate={navigate} />,
@@ -1185,7 +1184,8 @@ function Workspace({ session, onLogout }) {
       return dashboardEl
     }
     return views[activeView] || views[defaultView] || views.dashboard
-  }, [activeView, requests, isLoadingRequests, session, onLogout, isAdmin, isEmployee, isSupplier, canApproveAll, role, defaultView, notifications])
+  }
+  const view = renderView()
 
   return (
     <main className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${darkMode ? 'theme-dark' : ''}`}>
@@ -1373,7 +1373,9 @@ function Workspace({ session, onLogout }) {
           </div>
         </header>
 
-        <div className="workspace-content">{view}</div>
+        <div className="workspace-content">
+          <Suspense fallback={<p role="status">Loading page...</p>}>{view}</Suspense>
+        </div>
 
         <nav className="mobile-bottom-nav" aria-label="Quick navigation">
           {flatNavItems.slice(0, 4).map(({ id, label, icon: Icon }) => (
@@ -1531,35 +1533,46 @@ function Workspace({ session, onLogout }) {
 }
 
 function App() {
-  const [session, setSession] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('eps-session'))
-    } catch {
-      return null
+  const [session, setSession] = useState(readStoredSession)
+
+  useEffect(() => {
+    const sync = () => setSession(readStoredSession())
+    const syncTab = (event) => {
+      if (event.key === 'eps-session' || event.key === null) sync()
     }
-  })
+    window.addEventListener('eps-session-changed', sync)
+    window.addEventListener('storage', syncTab)
+    return () => {
+      window.removeEventListener('eps-session-changed', sync)
+      window.removeEventListener('storage', syncTab)
+    }
+  }, [])
 
   const handleLogin = (user) => {
     const normalized = {
       ...user,
       role: normalizeRole(user.role),
     }
-    localStorage.setItem('eps-session', JSON.stringify(normalized))
+    writeStoredSession(normalized)
     const initialRoleView = getRoleMeta(normalized.role).defaultView || 'dashboard'
     localStorage.setItem('eps-active-view', initialRoleView)
     setSession(normalized)
   }
 
   const handleLogout = async () => {
-    await logoutUser(session?.refreshToken)
-    localStorage.removeItem('eps-session')
+    const latest = readStoredSession()
+    writeStoredSession(null)
     localStorage.removeItem('eps-active-view')
+    const url = new URL(window.location.href)
+    url.searchParams.delete('view')
+    window.history.replaceState({}, '', url)
     setSession(null)
+    await logoutUser(latest?.refreshToken)
   }
 
   if (!session) return <LoginPage onLogin={handleLogin} />
 
-  return <Workspace session={session} onLogout={handleLogout} />
+  return <Workspace key={session.email} session={session} onLogout={handleLogout} />
 }
 
 export default App

@@ -72,25 +72,17 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
         if (!METHODS.contains(method)) throw new IllegalArgumentException("Unsupported payment method. Use: " + METHODS);
 
         PurchaseOrder po = purchaseOrder(request.getPurchaseOrderId());
-        if ("PAID".equalsIgnoreCase(po.getStatus()) || "REJECTED".equalsIgnoreCase(po.getStatus())) {
+        if (request.getAmount().signum() <= 0 || request.getAmount().compareTo(po.getGrandTotal()) != 0) {
+            throw new BusinessRuleException("Payment amount must equal the positive purchase order total.");
+        }
+        if (Set.of("DRAFT", "PAID", "PAYMENT_PENDING", "REJECTED").contains(po.getStatus())) {
             throw new IllegalStateException("Purchase order cannot be paid in status: " + po.getStatus());
         }
         if ("PARTIALLY_RECEIVED".equalsIgnoreCase(po.getStatus())) {
             throw new BusinessRuleException("Quantity mismatch / partial delivery: PO " + po.getPoNumber() + " is PARTIALLY_RECEIVED and blocked from payment.");
         }
 
-        // Block payment if any linked invoice is QTY_MISMATCH or un-overridden VARIANCE / DISPUTED
-        List<Invoice> linkedInvoices = invoiceRepository.findAll().stream()
-                .filter(inv -> inv.getPurchaseOrder() != null && Objects.equals(inv.getPurchaseOrder().getPoId(), po.getPoId()))
-                .toList();
-        for (Invoice inv : linkedInvoices) {
-            if ("QTY_MISMATCH".equalsIgnoreCase(inv.getMatchStatus())) {
-                throw new BusinessRuleException("Payment blocked: invoice " + inv.getInvoiceNumber() + " has a Quantity Mismatch against Warehouse GRN.");
-            }
-            if ("VARIANCE".equalsIgnoreCase(inv.getMatchStatus()) || "DISPUTED".equalsIgnoreCase(inv.getMatchStatus())) {
-                throw new BusinessRuleException("Payment blocked: invoice " + inv.getInvoiceNumber() + " is flagged as " + inv.getMatchStatus() + ". Override with a reason or resolve first.");
-            }
-        }
+        payableInvoices(po);
 
         Long initiatorId = request.getInitiatedById();
         String actingRole = null;
@@ -129,6 +121,7 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
                 .gatewayReference("PG-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT))
                 .otpCode(expectedCode)
                 .otpExpiresAt(LocalDateTime.now().plusMinutes(10))
+                .previousOrderStatus(po.getStatus())
                 .status("OTP_PENDING")
                 .build());
         po.setStatus("PAYMENT_PENDING");
@@ -176,7 +169,12 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
             }
         }
 
+        PurchaseOrder po = transaction.getPurchaseOrder();
+        if (!"PAYMENT_PENDING".equals(po.getStatus())) {
+            throw new BusinessRuleException("Purchase order no longer has a pending payment.");
+        }
         if (LocalDateTime.now().isAfter(transaction.getOtpExpiresAt())) {
+            restoreOrder(transaction);
             transaction.setStatus("FAILED");
             transaction.setFailureReason("OTP expired");
             return response(transaction, "OTP/MPIN expired. Start a new payment.", null);
@@ -187,21 +185,18 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
         if (!validCode) {
             transaction.setStatus("FAILED");
             transaction.setFailureReason("Invalid MPIN/OTP");
-            transaction.getPurchaseOrder().setStatus("SUBMITTED");
+            restoreOrder(transaction);
             return response(transaction, "MPIN/OTP is invalid; purchase order was not marked paid.", null);
         }
 
+        List<Invoice> invoices = payableInvoices(po);
         transaction.setStatus("SUCCESS");
         transaction.setConfirmedAt(LocalDateTime.now());
         transaction.setConfirmedBy(confirmer);
-        PurchaseOrder po = transaction.getPurchaseOrder();
         po.setStatus("PAID");
         purchaseOrderRepository.save(po);
 
         // Mark linked invoices PAID and create dual-control Payment ledger entry
-        List<Invoice> invoices = invoiceRepository.findAll().stream()
-                .filter(inv -> inv.getPurchaseOrder() != null && Objects.equals(inv.getPurchaseOrder().getPoId(), po.getPoId()))
-                .toList();
         for (Invoice inv : invoices) {
             inv.setStatus("PAID");
             invoiceRepository.save(inv);
@@ -210,7 +205,7 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
                     .paymentReference(transaction.getGatewayReference())
                     .paymentMethod(transaction.getPaymentMethod())
                     .paymentDate(LocalDate.now())
-                    .amount(transaction.getAmount())
+                    .amount(invoices.size() == 1 ? transaction.getAmount() : inv.getTotalAmount())
                     .paymentStatus("PAID")
                     .initiatedBy(transaction.getInitiatedBy())
                     .confirmedBy(confirmer)
@@ -243,6 +238,29 @@ public class PaymentGatewayServiceImpl implements PaymentGatewayService {
                         "initiatedBy", fullName(transaction.getInitiatedBy()),
                         "confirmedBy", fullName(confirmer), "amount", transaction.getAmount()));
         return response(transaction, "Payment confirmed by " + fullName(confirmer) + "; purchase order status is PAID.", null);
+    }
+
+    private void restoreOrder(PaymentGatewayTransaction transaction) {
+        String previous = transaction.getPreviousOrderStatus();
+        transaction.getPurchaseOrder().setStatus(previous != null ? previous : "APPROVED");
+    }
+
+    private List<Invoice> payableInvoices(PurchaseOrder po) {
+        List<Invoice> invoices = invoiceRepository.findByPurchaseOrder_PoId(po.getPoId());
+        for (Invoice invoice : invoices) {
+            if ("PAID".equalsIgnoreCase(invoice.getStatus())) {
+                throw new BusinessRuleException("Invoice " + invoice.getInvoiceNumber() + " is already paid.");
+            }
+            String match = invoice.getMatchStatus();
+            if ("QTY_MISMATCH".equalsIgnoreCase(match) || "VARIANCE".equalsIgnoreCase(match) || "DISPUTED".equalsIgnoreCase(match)) {
+                throw new BusinessRuleException("Payment blocked: invoice " + invoice.getInvoiceNumber() + " is flagged as " + match + ".");
+            }
+        }
+        if (invoices.size() > 1 && invoices.stream().map(Invoice::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(po.getGrandTotal()) != 0) {
+            throw new BusinessRuleException("Combined invoice amounts do not match the order total.");
+        }
+        return invoices;
     }
 
     private void logSod(User user, String action, String targetId, String reason) {

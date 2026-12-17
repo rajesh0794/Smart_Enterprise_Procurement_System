@@ -60,7 +60,6 @@ public class GoodsReceiptItemServiceImpl implements GoodsReceiptItemService {
     }
 
     private void applyDtoToEntity(GoodsReceiptItemDto dto, GoodsReceiptItem entity) {
-        entity.setGrnItemId(dto.getGrnItemId());
         if (dto.getGoodsReceiptNoteId() != null) {
             entity.setGoodsReceiptNote(goodsReceiptNoteRepository.findById(dto.getGoodsReceiptNoteId())
                 .orElseThrow(() -> new EntityNotFoundException("GoodsReceiptNote not found with id: " + dto.getGoodsReceiptNoteId())));

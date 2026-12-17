@@ -58,7 +58,6 @@ public class OrganizationServiceImpl implements OrganizationService {
     }
 
     private void applyDtoToEntity(OrganizationDto dto, Organization entity) {
-        entity.setOrganizationId(dto.getOrganizationId());
         entity.setOrganizationName(dto.getOrganizationName());
         entity.setOrganizationCode(dto.getOrganizationCode());
         entity.setEmail(dto.getEmail());

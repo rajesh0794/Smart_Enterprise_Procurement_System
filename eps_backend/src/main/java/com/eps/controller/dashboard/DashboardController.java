@@ -84,7 +84,7 @@ public class DashboardController {
     private final SseNotificationHub sseNotificationHub;
 
     @GetMapping("/employee/{userId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN') or (!hasRole('SUPPLIER') and #userId == principal.userId())")
     @Transactional(readOnly = true)
     public Map<String, Object> employeeSummary(@PathVariable Long userId) {
         List<PurchaseRequisition> myReqs = requisitionRepository.findByRequestedBy_UserId(userId);
@@ -175,7 +175,7 @@ public class DashboardController {
     }
 
     @GetMapping("/manager/{userId}")
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN','SUPER_ADMIN','PROCUREMENT_HEAD')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN','PROCUREMENT_HEAD') or (hasRole('MANAGER') and #userId == principal.userId())")
     @Transactional(readOnly = true)
     public Map<String, Object> managerSummary(@PathVariable Long userId) {
         User manager = userRepository.findById(userId).orElse(null);
@@ -272,7 +272,7 @@ public class DashboardController {
     }
 
     @PostMapping("/manager/{userId}/delegation")
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN','SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN') or (hasRole('MANAGER') and #userId == principal.userId())")
     @Transactional
     public Map<String, Object> setManagerDelegation(@PathVariable Long userId, @RequestBody Map<String, String> body) {
         String delegateEmail = body != null ? body.get("delegateEmail") : null;

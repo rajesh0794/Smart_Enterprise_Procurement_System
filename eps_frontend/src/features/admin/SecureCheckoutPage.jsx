@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,7 +19,7 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 }).format(Number(value || 0))
 
-export const getSupplierByCategoryAndItem = (category = '', itemTitle = '') => {
+const getSupplierByCategoryAndItem = (category = '', itemTitle = '') => {
   const normCat = String(category || '').toLowerCase()
   const normTitle = String(itemTitle || '').toLowerCase()
 
@@ -167,8 +167,6 @@ export const getSupplierByCategoryAndItem = (category = '', itemTitle = '') => {
 
 function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete }) {
   // Available approved orders from storage/defaults
-  const [approvedOrders, setApprovedOrders] = useState([])
-  const [selectedOrder, setSelectedOrder] = useState(null)
   const [paymentMethod, setPaymentMethod] = useState('credit_card') // 'credit_card', 'debit_card', 'upi', 'qr_code'
   
   // Form fields
@@ -187,10 +185,11 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [receipt, setReceipt] = useState(null)
 
-  useEffect(() => {
+  const [approvedOrders] = useState(() => {
     let storedPos = []
     try {
-      storedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
+      const stored = JSON.parse(localStorage.getItem('eps-approved-pos'))
+      if (Array.isArray(stored)) storedPos = stored.filter((po) => po?.poId != null)
     } catch {
       storedPos = []
     }
@@ -221,14 +220,10 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
     ]
 
     const allApproved = [...storedPos, ...fallbackOrders.filter(fo => !storedPos.some(sp => sp.poId === fo.poId || sp.poNumber === fo.poNumber))]
-    setApprovedOrders(allApproved)
-
-    if (initialOrder) {
-      setSelectedOrder(initialOrder)
-    } else {
-      setSelectedOrder(allApproved[0] || fallbackOrders[0])
-    }
-  }, [initialOrder])
+    return allApproved.filter((order) => order.status === 'APPROVED')
+  })
+  const [selectedOrder, setSelectedOrder] = useState(initialOrder || approvedOrders[0])
+  if (!selectedOrder) return <p>No approved demo orders are available for payment.</p>
 
   const supplier = selectedOrder ? getSupplierByCategoryAndItem(selectedOrder.category, selectedOrder.title) : null
   const quantity = selectedOrder?.quantity || 1
@@ -277,16 +272,7 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
 
     setIsSubmitting(true)
     setTimeout(() => {
-      // Confetti celebration
-      try {
-        confetti({
-          particleCount: 120,
-          spread: 80,
-          origin: { y: 0.6 },
-        })
-      } catch {}
-
-      // Update storage status to PAID
+      // Only show a receipt after saving the demo payment.
       try {
         const storedPos = JSON.parse(localStorage.getItem('eps-approved-pos')) || []
         const updated = storedPos.map((p) =>
@@ -302,8 +288,13 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
           })
         }
         localStorage.setItem('eps-approved-pos', JSON.stringify(updated))
-      } catch {}
+      } catch {
+        setIsSubmitting(false)
+        setMpinError('Could not save the demo payment. Check browser storage and retry.')
+        return
+      }
 
+      confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } })
       const receiptDetails = {
         transactionId: `TXN-${Date.now().toString(36).toUpperCase()}`,
         poNumber: selectedOrder.poNumber || `PO-2026-REQ-${selectedOrder.poId || 8}`,
@@ -330,7 +321,7 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
       <div className="checkout-page-header">
         <p className="checkout-eyebrow">INTYPROCURE PAYMENT</p>
         <h1>Secure Checkout</h1>
-        <p className="checkout-subtitle">Complete payment for the approved procurement request</p>
+        <p className="checkout-subtitle">Demo checkout only. No funds will be transferred.</p>
       </div>
 
       {receipt ? (
@@ -397,6 +388,7 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
               <div className="order-selector-wrap">
                 <label>Select Approved PO:</label>
                 <select
+                  disabled={isSubmitting}
                   value={selectedOrder?.poId || ''}
                   onChange={(e) => {
                     const match = approvedOrders.find(o => String(o.poId) === e.target.value)
@@ -454,7 +446,7 @@ function SecureCheckoutPage({ order: initialOrder, onNavigate, onPaymentComplete
               <ShieldCheck size={18} />
               <div>
                 <strong>Secured Payment Environment</strong>
-                <p>Your payment information is protected by 256-bit banking encryption</p>
+                <p>Use sample details only. This checkout is a simulation.</p>
               </div>
             </div>
           </section>

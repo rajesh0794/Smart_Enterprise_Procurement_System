@@ -58,7 +58,6 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private void applyDtoToEntity(PaymentDto dto, Payment entity) {
-        entity.setPaymentId(dto.getPaymentId());
         if (dto.getInvoiceId() != null) {
             entity.setInvoice(invoiceRepository.findById(dto.getInvoiceId())
                 .orElseThrow(() -> new EntityNotFoundException("Invoice not found with id: " + dto.getInvoiceId())));

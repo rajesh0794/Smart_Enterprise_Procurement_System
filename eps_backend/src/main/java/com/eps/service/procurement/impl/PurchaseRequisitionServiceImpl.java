@@ -10,7 +10,6 @@ import com.eps.entity.finance.BudgetReservation;
 import com.eps.entity.organization.Department;
 import com.eps.entity.organization.User;
 import com.eps.entity.procurement.ApprovalHistory;
-import com.eps.entity.procurement.ManagerDelegation;
 import com.eps.entity.procurement.PurchaseRequisition;
 import com.eps.entity.procurement.PurchaseRequisitionItem;
 import com.eps.exception.BusinessRuleException;
@@ -29,6 +28,7 @@ import com.eps.security.EpsPrincipal;
 import com.eps.service.common.OutboxService;
 import com.eps.service.procurement.PurchaseRequisitionService;
 import jakarta.persistence.EntityNotFoundException;
+import com.eps.security.RequisitionAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
 @Transactional(noRollbackFor = BusinessRuleException.class)
 public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionService {
 
+    private final RequisitionAccess access;
     private final PurchaseRequisitionRepository repository;
     private final PurchaseRequisitionItemRepository itemRepository;
     private final ProductRepository productRepository;
@@ -70,10 +71,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                 || repository.existsByRequestNumber(dto.getRequestNumber())) {
             dto.setRequestNumber(generateUniqueRequestNumber());
         }
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof EpsPrincipal principal && principal.userId() != null && dto.getRequestedById() == null) {
-            dto.setRequestedById(principal.userId());
-        }
+        dto.setRequestedById(access.actor().userId());
 
         PurchaseRequisition entity = new PurchaseRequisition();
         applyDtoToEntity(dto, entity);
@@ -139,6 +137,13 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     public PurchaseRequisitionDto update(Long id, PurchaseRequisitionDto dto) {
         PurchaseRequisition entity = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseRequisition not found with id: " + id));
+        access.requireOwner(entity);
+        if (!Set.of("DRAFT", "CHANGES_REQUESTED", "REJECTED", "WITHDRAWN").contains(entity.getStatus())) {
+            throw new BusinessRuleException("Only drafts and returned requisitions can be edited.");
+        }
+        dto.setRequestedById(null);
+        dto.setStatus(null);
+        dto.setIsDraft(null);
         applyDtoToEntity(dto, entity);
         PurchaseRequisition saved = repository.save(entity);
         return toDto(saved);
@@ -148,49 +153,26 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     @Transactional(readOnly = true)
     public PurchaseRequisitionDto getById(Long id) {
         return repository.findById(id)
-                .map(this::toDto)
+                .map(request -> {
+                    access.requireVisible(request);
+                    return toDto(request);
+                })
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseRequisition not found with id: " + id));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PurchaseRequisitionDto> getAll() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof EpsPrincipal principal && principal.userId() != null) {
-            String role = principal.role() == null ? "EMPLOYEE" : principal.role().trim().toUpperCase();
-            if ("EMPLOYEE".equals(role)) {
-                return repository.findByRequestedBy_UserId(principal.userId()).stream()
-                        .map(this::toDto)
-                        .collect(Collectors.toList());
-            }
-            if ("MANAGER".equals(role)) {
-                User manager = requestedByRepository.findById(principal.userId()).orElse(null);
-                Set<Long> deptIds = new HashSet<>();
-                if (manager != null && manager.getDepartment() != null) {
-                    deptIds.add(manager.getDepartment().getDepartmentId());
-                }
-                for (ManagerDelegation d : managerDelegationRepository.findByDelegate_UserIdAndActiveTrue(principal.userId())) {
-                    if (d.getManager() != null && d.getManager().getDepartment() != null) {
-                        deptIds.add(d.getManager().getDepartment().getDepartmentId());
-                    }
-                }
-                if (!deptIds.isEmpty()) {
-                    return repository.findAll().stream()
-                            .filter(pr -> pr.getDepartment() != null && deptIds.contains(pr.getDepartment().getDepartmentId()))
-                            .map(this::toDto)
-                            .collect(Collectors.toList());
-                }
-            }
-        }
-        return repository.findAll().stream()
-                .map(this::toDto)
-                .collect(Collectors.toList());
+        EpsPrincipal actor = access.actor();
+        if ("EMPLOYEE".equals(actor.role())) return getByRequester(actor.userId());
+        return repository.findAll().stream().filter(access.visible()).map(this::toDto).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PurchaseRequisitionDto> getByRequester(Long userId) {
         return repository.findByRequestedBy_UserId(userId).stream()
+                .filter(access.visible())
                 .map(this::toDto)
                 .collect(Collectors.toList());
     }
@@ -235,6 +217,10 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
             throw new BusinessRuleException("Separation of duties violation: a requester cannot approve or reject their own requisition.");
         }
 
+        access.requireVisible(entity);
+        if (!Set.of("PENDING_APPROVAL", "IN_REVIEW").contains(entity.getStatus())) {
+            throw new BusinessRuleException("Only pending requisitions can be reviewed.");
+        }
         int currentStage = entity.getCurrentStage() == null ? 1 : entity.getCurrentStage();
         validateStageAuthority(currentStage, normalizedRole, approver, entity);
 
@@ -372,9 +358,9 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                 .findFirst()
                 .orElseThrow(() -> new BusinessRuleException("No active budget found for department: " + dept.getDepartmentName()));
 
-        if (budgetReservationRepository.findByRequestId(entity.getRequestId()).isPresent()) {
-            return;
-        }
+        BudgetReservation reservation = budgetReservationRepository.findByRequestId(entity.getRequestId())
+                .orElseGet(BudgetReservation::new);
+        if (reservation.getReservationId() != null && !"RELEASED".equals(reservation.getStatus())) return;
 
         BigDecimal allocated = budget.getAllocatedAmount() != null ? budget.getAllocatedAmount() : BigDecimal.ZERO;
         BigDecimal utilized = budget.getUtilizedAmount() != null ? budget.getUtilizedAmount() : BigDecimal.ZERO;
@@ -388,12 +374,10 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                     + available.toPlainString() + " is less than requested ₹" + prTotal.toPlainString() + ".");
         }
 
-        BudgetReservation reservation = BudgetReservation.builder()
-                .budgetId(budget.getBudgetId())
-                .requestId(entity.getRequestId())
-                .amount(prTotal)
-                .status("RESERVED")
-                .build();
+        reservation.setBudgetId(budget.getBudgetId());
+        reservation.setRequestId(entity.getRequestId());
+        reservation.setAmount(prTotal);
+        reservation.setStatus("RESERVED");
         budgetReservationRepository.save(reservation);
     }
 

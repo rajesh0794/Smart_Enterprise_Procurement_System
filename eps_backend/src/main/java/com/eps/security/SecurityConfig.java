@@ -59,10 +59,15 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(
+                        (request, response, exception) -> response.setStatus(401)))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/health", "/api/auth/**", "/api/admin/auth/**", "/error").permitAll()
+                        .requestMatchers("/api/health", "/api/auth/login", "/api/auth/register",
+                                "/api/auth/supplier/login", "/api/auth/refresh", "/api/auth/logout",
+                                "/api/admin/auth/login", "/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/categories/**", "/api/products/**", "/api/departments/**").permitAll()
+                        .requestMatchers("/api/users/**", "/api/roles/**", "/api/permissions/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/admin/control/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "PROCUREMENT_HEAD", "FINANCE", "AUDITOR")
                         .anyRequest().authenticated()

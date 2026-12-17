@@ -7,6 +7,9 @@ import com.eps.entity.procurement.PurchaseRequisitionItem;
 import com.eps.entity.procurement.RequisitionComment;
 import com.eps.entity.supplier.VendorQuote;
 import com.eps.exception.ResourceNotFoundException;
+import com.eps.exception.BusinessRuleException;
+import com.eps.repository.organization.UserRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.eps.repository.finance.BudgetRepository;
 import com.eps.repository.finance.BudgetReservationRepository;
 import com.eps.repository.procurement.ApprovalHistoryRepository;
@@ -15,6 +18,7 @@ import com.eps.repository.procurement.PurchaseRequisitionRepository;
 import com.eps.repository.procurement.RequisitionCommentRepository;
 import com.eps.repository.supplier.VendorQuoteRepository;
 import com.eps.service.common.OutboxService;
+import com.eps.security.RequisitionAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -30,6 +34,16 @@ import java.util.*;
 @RequiredArgsConstructor
 public class RequisitionEnhancementController {
 
+    private final RequisitionAccess access;
+    private final UserRepository users;
+
+    private PurchaseRequisition visibleRequest(Long id) {
+        PurchaseRequisition request = requisitionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("PurchaseRequisition not found with id: " + id));
+        access.requireVisible(request);
+        return request;
+    }
+
     private final RequisitionCommentRepository commentRepository;
     private final PurchaseRequisitionRepository requisitionRepository;
     private final PurchaseRequisitionItemRepository itemRepository;
@@ -42,6 +56,7 @@ public class RequisitionEnhancementController {
     @GetMapping("/{id}/comments")
     @Transactional(readOnly = true)
     public List<RequisitionComment> listComments(@PathVariable Long id) {
+        visibleRequest(id);
         return commentRepository.findByRequestIdOrderByCreatedAtAsc(id);
     }
 
@@ -50,15 +65,17 @@ public class RequisitionEnhancementController {
     public ResponseEntity<RequisitionComment> addComment(
             @PathVariable Long id,
             @RequestBody Map<String, Object> body) {
-        if (!requisitionRepository.existsById(id)) {
-            throw new ResourceNotFoundException("PurchaseRequisition not found with id: " + id);
-        }
+        visibleRequest(id);
+        var actor = access.actor();
+        var user = users.findById(actor.userId()).orElseThrow();
+        String text = Objects.toString(body.get("body"), "").trim();
+        if (text.isEmpty()) throw new BusinessRuleException("Comment text is required.");
         RequisitionComment comment = RequisitionComment.builder()
                 .requestId(id)
-                .authorId(body.get("authorId") == null ? null : Long.valueOf(String.valueOf(body.get("authorId"))))
-                .authorName(String.valueOf(body.getOrDefault("authorName", "User")))
-                .authorRole(String.valueOf(body.getOrDefault("authorRole", "EMPLOYEE")))
-                .body(String.valueOf(body.getOrDefault("body", "")))
+                .authorId(actor.userId())
+                .authorName((user.getFirstName() + " " + Objects.toString(user.getLastName(), "")).trim())
+                .authorRole(actor.role())
+                .body(text)
                 .build();
         return ResponseEntity.status(HttpStatus.CREATED).body(commentRepository.save(comment));
     }
@@ -66,6 +83,7 @@ public class RequisitionEnhancementController {
     @GetMapping("/{id}/approval-trail")
     @Transactional(readOnly = true)
     public List<Map<String, Object>> approvalTrail(@PathVariable Long id) {
+        visibleRequest(id);
         return approvalHistoryRepository.findByPurchaseRequisition_RequestIdOrderByApprovalLevelAsc(id).stream()
                 .map(ah -> {
                     Map<String, Object> m = new LinkedHashMap<>();
@@ -86,10 +104,10 @@ public class RequisitionEnhancementController {
     }
 
     @GetMapping("/{id}/review-context")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','PROCUREMENT_HEAD','ADMIN','SUPER_ADMIN','AUDITOR')")
     @Transactional(readOnly = true)
     public Map<String, Object> reviewContext(@PathVariable Long id) {
-        PurchaseRequisition pr = requisitionRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("PurchaseRequisition not found with id: " + id));
+        PurchaseRequisition pr = visibleRequest(id);
         Long deptId = pr.getDepartment() != null ? pr.getDepartment().getDepartmentId() : null;
 
         List<PurchaseRequisition> deptPrs = deptId != null
@@ -97,7 +115,8 @@ public class RequisitionEnhancementController {
                 : List.of();
         BigDecimal deptMonthlySpend = deptPrs.stream()
                 .filter(r -> !"REJECTED".equalsIgnoreCase(r.getStatus()) && !"WITHDRAWN".equalsIgnoreCase(r.getStatus()))
-                .filter(r -> r.getRequestDate() != null && r.getRequestDate().getMonth() == pr.getRequestDate().getMonth())
+                .filter(r -> r.getRequestDate() != null && pr.getRequestDate() != null
+                        && r.getRequestDate().withDayOfMonth(1).equals(pr.getRequestDate().withDayOfMonth(1)))
                 .map(r -> r.getTotalAmount() != null ? r.getTotalAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -172,7 +191,12 @@ public class RequisitionEnhancementController {
     public ResponseEntity<Map<String, Object>> withdraw(@PathVariable Long id) {
         PurchaseRequisition req = requisitionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("PurchaseRequisition not found with id: " + id));
+        access.requireOwner(req);
+        if (!"PENDING_APPROVAL".equals(req.getStatus())) {
+            throw new BusinessRuleException("Only pending requisitions can be withdrawn.");
+        }
         req.setStatus("WITHDRAWN");
+        req.setSlaDueAt(null);
         requisitionRepository.save(req);
         outboxService.publish("PurchaseRequisition", String.valueOf(id), "requisition.rejected", "REQUISITION_WITHDRAWN",
                 Map.of("requestId", id, "status", "WITHDRAWN"));
@@ -186,6 +210,10 @@ public class RequisitionEnhancementController {
             @RequestBody(required = false) Map<String, Object> body) {
         PurchaseRequisition req = requisitionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("PurchaseRequisition not found with id: " + id));
+        access.requireOwner(req);
+        if (!Set.of("DRAFT", "REJECTED", "CHANGES_REQUESTED", "WITHDRAWN").contains(req.getStatus())) {
+            throw new BusinessRuleException("This requisition cannot be resubmitted.");
+        }
         if (body != null) {
             if (body.get("justification") != null) req.setJustification(String.valueOf(body.get("justification")));
             if (body.get("remarks") != null) req.setRemarks(String.valueOf(body.get("remarks")));

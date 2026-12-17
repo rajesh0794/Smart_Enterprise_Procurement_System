@@ -58,7 +58,6 @@ public class BudgetServiceImpl implements BudgetService {
     }
 
     private void applyDtoToEntity(BudgetDto dto, Budget entity) {
-        entity.setBudgetId(dto.getBudgetId());
         if (dto.getDepartmentId() != null) {
             entity.setDepartment(departmentRepository.findById(dto.getDepartmentId())
                 .orElseThrow(() -> new EntityNotFoundException("Department not found with id: " + dto.getDepartmentId())));

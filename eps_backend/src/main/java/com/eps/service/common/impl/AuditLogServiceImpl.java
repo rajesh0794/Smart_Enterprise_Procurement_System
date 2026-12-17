@@ -59,7 +59,6 @@ public class AuditLogServiceImpl implements AuditLogService {
     }
 
     private void applyDtoToEntity(AuditLogDto dto, AuditLog entity) {
-        entity.setAuditId(dto.getAuditId());
         entity.setTableName(dto.getTableName());
         entity.setRecordId(dto.getRecordId());
         entity.setAction(dto.getAction());

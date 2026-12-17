@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -36,6 +38,18 @@ public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
+
+    private final ApplicationEventPublisher events;
+
+    @Value("${spring.mail.username:}")
+    private String mailUsername;
+
+    @Value("${spring.mail.password:}")
+    private String mailPassword;
+
+    private boolean mailConfigured() {
+        return mailSender != null && !mailUsername.isBlank() && !mailPassword.isBlank();
+    }
 
     @Autowired(required = false)
     private JavaMailSender mailSender;
@@ -59,16 +73,32 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     @Transactional(readOnly = true)
-    public NotificationDto getById(Long id) {
-        return notificationRepository.findById(id)
-                .map(this::toDto)
+    public NotificationDto getById(Long id, Long userId) {
+        return toDto(ownedNotification(id, userId));
+    }
+
+    private Notification ownedNotification(Long id, Long userId) {
+        return notificationRepository.findByNotificationIdAndUser_UserId(id, userId)
                 .orElseThrow(() -> new EntityNotFoundException("Notification not found with id: " + id));
     }
 
     @Override
+    public NotificationDto markAsRead(Long id, Long userId) {
+        Notification notification = ownedNotification(id, userId);
+        notification.setIsRead(true);
+        return toDto(notification);
+    }
+
+    @Override
     @Transactional(readOnly = true)
-    public List<NotificationDto> getAll() {
-        return notificationRepository.findAll()
+    public long unreadCount(Long userId) {
+        return notificationRepository.countByUser_UserIdAndIsReadFalse(userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<NotificationDto> getAll(Long userId) {
+        return notificationRepository.findByUser_UserIdOrderByNotificationIdDesc(userId)
                 .stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
@@ -101,8 +131,10 @@ public class NotificationServiceImpl implements NotificationService {
         Notification saved = notificationRepository.save(notification);
         log.info("Notification persisted to DB with ID: {}", saved.getNotificationId());
 
+        events.publishEvent(toDto(saved));
+
         // 2. Attempt to send simple email
-        if (mailSender != null && user.getEmail() != null && !user.getEmail().isBlank()) {
+        if (mailConfigured() && user.getEmail() != null && !user.getEmail().isBlank()) {
             try {
                 sendSimpleEmail(user.getEmail(), title, message);
                 log.info("Email sent to: {}", user.getEmail());
@@ -121,7 +153,7 @@ public class NotificationServiceImpl implements NotificationService {
      */
     @Override
     public void sendPurchaseDetailsEmail(User recipient, PurchaseRequisition requisition) {
-        if (mailSender == null) {
+        if (!mailConfigured()) {
             log.warn("MailSender not configured. Skipping email dispatch.");
             return;
         }
@@ -174,7 +206,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void sendSupplierRegistrationEmailWithRetry(Supplier supplier, int attempt) {
-        if (mailSender == null) {
+        if (!mailConfigured()) {
             log.warn("MailSender not configured. Skipping supplier registration email.");
             return;
         }
@@ -211,7 +243,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void sendSupplierPurchaseOrderAlertWithRetry(Supplier supplier, PurchaseOrder purchaseOrder, int attempt) {
-        if (mailSender == null) {
+        if (!mailConfigured()) {
             log.warn("MailSender not configured. Skipping supplier PO alert.");
             return;
         }
@@ -425,7 +457,6 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private void applyDtoToEntity(NotificationDto dto, Notification entity) {
-        entity.setNotificationId(dto.getNotificationId());
         if (dto.getUserId() != null) {
             entity.setUser(userRepository.findById(dto.getUserId())
                     .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + dto.getUserId())));
@@ -434,8 +465,7 @@ public class NotificationServiceImpl implements NotificationService {
         entity.setMessage(dto.getMessage());
         entity.setReferenceType(dto.getReferenceType());
         entity.setReferenceId(dto.getReferenceId());
-        entity.setIsRead(dto.getIsRead());
-        entity.setCreatedAt(dto.getCreatedAt());
+        if (dto.getIsRead() != null) entity.setIsRead(dto.getIsRead());
     }
 
     private NotificationDto toDto(Notification entity) {

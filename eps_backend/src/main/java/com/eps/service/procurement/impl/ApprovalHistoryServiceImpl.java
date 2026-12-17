@@ -82,7 +82,6 @@ public class ApprovalHistoryServiceImpl implements ApprovalHistoryService {
             ApprovalHistoryDto dto,
             ApprovalHistory entity) {
 
-        entity.setApprovalHistoryId(dto.getApprovalHistoryId());
 
         if (dto.getPurchaseRequisitionId() != null) {
 

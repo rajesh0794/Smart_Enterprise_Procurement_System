@@ -58,7 +58,6 @@ public class SupplierContactServiceImpl implements SupplierContactService {
     }
 
     private void applyDtoToEntity(SupplierContactDto dto, SupplierContact entity) {
-        entity.setContactId(dto.getContactId());
         if (dto.getSupplierId() != null) {
             entity.setSupplier(supplierRepository.findById(dto.getSupplierId())
                 .orElseThrow(() -> new EntityNotFoundException("Supplier not found with id: " + dto.getSupplierId())));

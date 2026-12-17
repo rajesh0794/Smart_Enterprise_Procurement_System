@@ -58,7 +58,6 @@ public class AttachmentServiceImpl implements AttachmentService {
     }
 
     private void applyDtoToEntity(AttachmentDto dto, Attachment entity) {
-        entity.setAttachmentId(dto.getAttachmentId());
         entity.setReferenceType(dto.getReferenceType() != null ? Attachment.AttachmentRefType.valueOf(dto.getReferenceType()) : null);
         entity.setReferenceId(dto.getReferenceId());
         entity.setFileName(dto.getFileName());

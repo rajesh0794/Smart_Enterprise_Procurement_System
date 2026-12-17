@@ -45,6 +45,8 @@ public class PaymentGatewayTransaction {
     private LocalDateTime otpExpiresAt;
     @Column(nullable = false, length = 20)
     private String status;
+    @Column(name = "previous_order_status", length = 30)
+    private String previousOrderStatus;
     @Column(name = "failure_reason", length = 255)
     private String failureReason;
     @Column(name = "created_at", updatable = false)

@@ -47,8 +47,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
     private static final Set<String> ALLOWED_STATUSES = Set.of(
             "DRAFT", "CREATED", "SUBMITTED", "APPROVED", "REJECTED", "CONFIRMED",
-            "DISPATCHED", "PARTIALLY_RECEIVED", "RECEIVED", "DELIVERED", "PAYMENT_PENDING", "PAID");
-    private static final Set<String> SUPPLIER_NOTIFY_STATUSES = Set.of("SUBMITTED", "APPROVED", "CONFIRMED", "PAID");
+            "DISPATCHED", "PARTIALLY_RECEIVED", "RECEIVED", "DELIVERED");
+    private static final Set<String> SUPPLIER_NOTIFY_STATUSES = Set.of("SUBMITTED", "APPROVED", "CONFIRMED");
 
     private final PurchaseOrderRepository repository;
     private final PurchaseOrderItemRepository itemRepository;
@@ -93,8 +93,12 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     public PurchaseOrderDto convertFromRequisition(Long requisitionId, Long supplierId, String paymentTerms, LocalDate expectedDeliveryDate, BigDecimal unitPriceOverride) {
         PurchaseRequisition pr = purchaseRequisitionRepository.findById(requisitionId)
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseRequisition not found with id: " + requisitionId));
-        if ("REJECTED".equalsIgnoreCase(pr.getStatus()) || "DRAFT".equalsIgnoreCase(pr.getStatus())) {
-            throw new BusinessRuleException("Cannot convert a rejected or draft requisition to PO.");
+        if (!"APPROVED".equalsIgnoreCase(pr.getStatus())
+                && !("IN_REVIEW".equalsIgnoreCase(pr.getStatus()) && Objects.equals(pr.getCurrentStage(), 3))) {
+            throw new BusinessRuleException("Requisition must be approved or awaiting final sign-off.");
+        }
+        if (repository.existsByPurchaseRequisition_RequestId(requisitionId)) {
+            throw new BusinessRuleException("A purchase order already exists for this requisition.");
         }
 
         BigDecimal tier2Max = systemConfigRepository.findById("threshold.tier2.max")
@@ -208,6 +212,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             }
         }
 
+        requireEditable(entity);
         String normalized = action == null ? "" : action.trim().toUpperCase(Locale.ROOT);
         switch (normalized) {
             case "ACCEPT", "ACCEPTED" -> {
@@ -327,6 +332,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     }
 
     private PurchaseOrderDto saveStatus(PurchaseOrder entity, String status) {
+        requireEditable(entity);
         String normalizedStatus = status == null ? null : status.toUpperCase();
         if (normalizedStatus == null || !ALLOWED_STATUSES.contains(normalizedStatus)) {
             throw new IllegalArgumentException("Status must be one of: " + ALLOWED_STATUSES);
@@ -356,7 +362,17 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return toDto(saved);
     }
 
+    private void requireEditable(PurchaseOrder order) {
+        if ("PAID".equalsIgnoreCase(order.getStatus()) || "PAYMENT_PENDING".equalsIgnoreCase(order.getStatus())) {
+            throw new BusinessRuleException("Cannot modify an order during or after payment.");
+        }
+    }
+
     private void applyDtoToEntity(PurchaseOrderDto dto, PurchaseOrder entity) {
+        requireEditable(entity);
+        if (dto.getStatus() != null && !ALLOWED_STATUSES.contains(dto.getStatus().toUpperCase(Locale.ROOT))) {
+            throw new BusinessRuleException("Invalid purchase order status.");
+        }
         entity.setPoNumber(dto.getPoNumber());
         if (dto.getSupplierId() != null) {
             entity.setSupplier(supplierRepository.findById(dto.getSupplierId())
@@ -380,7 +396,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         entity.setTaxAmount(dto.getTaxAmount());
         entity.setDiscount(dto.getDiscount());
         entity.setGrandTotal(dto.getGrandTotal());
-        if (dto.getStatus() != null) entity.setStatus(dto.getStatus());
+        if (dto.getStatus() != null) entity.setStatus(dto.getStatus().toUpperCase(Locale.ROOT));
         if (dto.getPaymentTerms() != null) entity.setPaymentTerms(dto.getPaymentTerms());
         if (dto.getSupplierResponseStatus() != null) entity.setSupplierResponseStatus(dto.getSupplierResponseStatus());
         if (dto.getProposedDeliveryDate() != null) entity.setProposedDeliveryDate(dto.getProposedDeliveryDate());

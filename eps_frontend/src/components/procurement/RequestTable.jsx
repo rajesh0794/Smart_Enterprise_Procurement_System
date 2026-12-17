@@ -235,7 +235,7 @@ function RequestTable({ requests, session = {}, onRefreshRequests, onToast }) {
             )}
 
             {/* Edit & Resubmit when Rejected / Changes Requested / Draft */}
-            {(activeRequest.status === 'REJECTED' || activeRequest.status === 'CHANGES_REQUESTED' || activeRequest.status === 'DRAFT' || activeRequest.status === 'WITHDRAWN') && (
+            {Number(activeRequest.requestedById) === Number(session?.userId) && (activeRequest.status === 'REJECTED' || activeRequest.status === 'CHANGES_REQUESTED' || activeRequest.status === 'DRAFT' || activeRequest.status === 'WITHDRAWN') && (
               <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid var(--line)', marginBottom: '12px' }}>
                 <p className="eyebrow" style={{ marginBottom: '8px' }}>Edit &amp; Resubmit Details</p>
                 <div style={{ display: 'grid', gap: '8px' }}>
@@ -263,7 +263,7 @@ function RequestTable({ requests, session = {}, onRefreshRequests, onToast }) {
               </div>
             )}
 
-            {activeRequest.status === 'PENDING_APPROVAL' && (
+            {Number(activeRequest.requestedById) === Number(session?.userId) && activeRequest.status === 'PENDING_APPROVAL' && (
               <div className="thread-actions-row">
                 <button
                   type="button"

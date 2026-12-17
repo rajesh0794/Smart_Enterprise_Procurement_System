@@ -7,6 +7,7 @@ import com.eps.service.common.NotificationService;
 import com.eps.service.supplier.SupplierService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,7 @@ import java.util.stream.Collectors;
 public class SupplierServiceImpl implements SupplierService {
 
     private final SupplierRepository repository;
+    private final PasswordEncoder passwordEncoder;
     private final NotificationService notificationService;
 
     @Override
@@ -61,12 +63,11 @@ public class SupplierServiceImpl implements SupplierService {
     }
 
     private void applyDtoToEntity(SupplierDto dto, Supplier entity) {
-        entity.setSupplierId(dto.getSupplierId());
         entity.setSupplierName(dto.getSupplierName());
         entity.setSupplierCode(dto.getSupplierCode());
         entity.setEmail(dto.getEmail());
         if (dto.getPassword() != null && !dto.getPassword().isBlank()) {
-            entity.setPassword(dto.getPassword());
+            entity.setPassword(passwordEncoder.encode(dto.getPassword()));
         }
         entity.setPhone(dto.getPhone());
         entity.setGstNumber(dto.getGstNumber());

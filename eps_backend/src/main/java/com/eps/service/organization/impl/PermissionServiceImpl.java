@@ -57,7 +57,6 @@ public class PermissionServiceImpl implements PermissionService {
     }
 
     private void applyDtoToEntity(PermissionDto dto, Permission entity) {
-        entity.setPermissionId(dto.getPermissionId());
         entity.setPermissionName(dto.getPermissionName());
         entity.setModule(dto.getModule());
         entity.setDescription(dto.getDescription());

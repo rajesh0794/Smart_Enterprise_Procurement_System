@@ -58,7 +58,6 @@ public class ProductImageServiceImpl implements ProductImageService {
     }
 
     private void applyDtoToEntity(ProductImageDto dto, ProductImage entity) {
-        entity.setImageId(dto.getImageId());
         if (dto.getProductId() != null) {
             entity.setProduct(productRepository.findById(dto.getProductId())
                 .orElseThrow(() -> new EntityNotFoundException("Product not found with id: " + dto.getProductId())));

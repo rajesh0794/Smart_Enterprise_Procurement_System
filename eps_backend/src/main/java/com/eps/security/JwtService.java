@@ -20,10 +20,10 @@ public class JwtService {
     public JwtService(
             @Value("${eps.security.jwt.secret}") String secret,
             @Value("${eps.security.jwt.access-expiration-ms:900000}") long accessExpirationMs) {
-        String normalizedSecret = secret.length() >= 32
-                ? secret
-                : String.format("%-32s", secret).replace(' ', '0');
-        this.signingKey = Keys.hmacShaKeyFor(normalizedSecret.getBytes(StandardCharsets.UTF_8));
+        // Use an ephemeral key for local runs without a configured secret.
+        this.signingKey = secret.isBlank()
+                ? Jwts.SIG.HS256.key().build()
+                : Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.accessExpirationMs = accessExpirationMs;
     }
 

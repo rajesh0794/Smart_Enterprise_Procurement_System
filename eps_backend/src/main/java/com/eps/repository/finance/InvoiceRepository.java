@@ -11,6 +11,8 @@ import java.util.List;
 @Repository
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
+    List<Invoice> findByPurchaseOrder_PoId(Long poId);
+
     @Query("SELECT i FROM Invoice i WHERE i.purchaseOrder.requestedBy.userId = :userId")
     List<Invoice> findByRequestedByUserId(@Param("userId") Long userId);
 }

@@ -70,17 +70,10 @@ public class AuthServiceImpl implements AuthService {
                 .or(() -> organizationRepository.findAll().stream().findFirst())
                 .orElseThrow(() -> new BusinessRuleException("Default organization not found."));
 
-        Role role;
-        if (request.getRoleId() != null) {
-            role = roleRepository.findById(request.getRoleId())
-                    .orElseThrow(() -> new BusinessRuleException("Role not found with id: " + request.getRoleId()));
-        } else {
-            role = roleRepository
-                    .findByRoleName("EMPLOYEE")
-                    .orElseGet(() -> roleRepository.save(Role.builder()
-                            .roleName("EMPLOYEE")
-                            .description("Standard employee")
-                            .build()));
+        Role role = roleRepository.findByRoleName("EMPLOYEE")
+                .orElseThrow(() -> new BusinessRuleException("Default employee role not found."));
+        if (request.getRoleId() != null && !request.getRoleId().equals(role.getRoleId())) {
+            throw new BusinessRuleException("Self-registration is available for employees only.");
         }
 
         String[] nameParts = fullName.split("\\s+", 2);
@@ -232,6 +225,10 @@ public class AuthServiceImpl implements AuthService {
         if ("SUPPLIER".equalsIgnoreCase(existing.getSubjectType())) {
             Supplier supplier = supplierRepository.findByEmailIgnoreCase(existing.getSubjectEmail())
                     .orElseThrow(() -> new UnauthorizedException("Supplier not found."));
+            if (Boolean.TRUE.equals(supplier.getBlacklisted()) || !"ACTIVE".equalsIgnoreCase(supplier.getStatus())
+                    || (supplier.getLockedUntil() != null && supplier.getLockedUntil().isAfter(LocalDateTime.now()))) {
+                throw new UnauthorizedException("Supplier account unavailable.");
+            }
             String accessToken = jwtService.generateAccessToken(supplier.getEmail(), "SUPPLIER", supplier.getSupplierId(), "SUPPLIER");
             String nextRefresh = createRefreshToken(supplier.getEmail(), "SUPPLIER", "SUPPLIER");
             AuthResponse res = new AuthResponse(
@@ -251,6 +248,10 @@ public class AuthServiceImpl implements AuthService {
 
         User user = userRepository.findByEmailIgnoreCase(existing.getSubjectEmail())
                 .orElseThrow(() -> new UnauthorizedException("User not found."));
+        if (!"ACTIVE".equalsIgnoreCase(user.getStatus())
+                || (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now()))) {
+            throw new UnauthorizedException("User account unavailable.");
+        }
         return issueUserTokens(user, "Token refreshed");
     }
 
@@ -261,7 +262,7 @@ public class AuthServiceImpl implements AuthService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessRuleException("User not found."));
-        if (currentPassword != null && !currentPassword.isBlank() && !matchesPassword(currentPassword, user.getPassword())) {
+        if (currentPassword == null || currentPassword.isBlank() || !matchesPassword(currentPassword, user.getPassword())) {
             throw new UnauthorizedException("Current password is incorrect.");
         }
         user.setPassword(passwordEncoder.encode(newPassword.trim()));

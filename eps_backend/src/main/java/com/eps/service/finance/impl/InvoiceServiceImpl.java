@@ -105,7 +105,6 @@ public class InvoiceServiceImpl implements InvoiceService {
     }
 
     private void applyDtoToEntity(InvoiceDto dto, Invoice entity) {
-        entity.setInvoiceId(dto.getInvoiceId());
         if (dto.getSupplierId() != null) {
             entity.setSupplier(supplierRepository.findById(dto.getSupplierId())
                 .orElseThrow(() -> new EntityNotFoundException("Supplier not found with id: " + dto.getSupplierId())));

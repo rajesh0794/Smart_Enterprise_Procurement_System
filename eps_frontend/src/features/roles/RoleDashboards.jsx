@@ -467,11 +467,13 @@ export function FinanceDashboardPage({ session = {} }) {
     setBusy(true)
     try {
       const otp = otpInputs[txn.transactionId] || '123456'
+      setNotice('')
       const res = await confirmPaymentOtp(txn.transactionId, otp)
       setNotice(res.message || `Payout confirmed for ${txn.poNumber}!`)
       load()
     } catch (e) {
-      setError(e.response?.data?.message || 'Confirmation blocked.')
+      setError(e.response?.data?.message || e.message || 'Confirmation blocked.')
+      load()
     } finally {
       setBusy(false)
     }
@@ -1012,6 +1014,7 @@ export function ProcurementHeadDashboardPage({ session = {} }) {
                           <button
                             type="button"
                             className="primary-button sm-button"
+                            disabled={['PAYMENT_PENDING', 'PARTIALLY_RECEIVED', 'REJECTED', 'DRAFT'].includes(po.status)}
                             onClick={() => setPaymentPo({ order: po, supplier: supObj })}
                           >
                             <CreditCard size={13} /> Pay (UPI / QR / MPIN)
@@ -1195,22 +1198,31 @@ export function WarehouseDashboardPage({ session = {} }) {
     return () => { active = false }
   }, [reloadTick])
 
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const handlePhotoUpload = async (e) => {
-    const file = e.target.files?.[0]
+    const input = e.target
+    const file = input.files?.[0]
+    setForm((f) => ({ ...f, photoKey: '' }))
     if (!file) return
-    const key = `grn-photos/${Date.now()}-${file.name}`
+    setUploadingPhoto(true)
+    setNotice('')
+    setError('')
     try {
-      await uploadStorageFile(key, `Photo reference for ${file.name}`, file.type || 'image/jpeg')
+      const key = await uploadStorageFile(`grn-photos/${Date.now()}-${file.name}`, file)
+      if (!key) throw new Error('Storage unavailable. The optional photo was not saved.')
       setForm((f) => ({ ...f, photoKey: key }))
       setNotice(`Uploaded proof photo (${file.name}).`)
-    } catch {
-      setForm((f) => ({ ...f, photoKey: key }))
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Photo upload failed.')
+    } finally {
+      input.value = ''
+      setUploadingPhoto(false)
     }
   }
 
   const submitGrn = async (e) => {
     e.preventDefault()
-    if (!form.poNumber.trim()) return
+    if (!form.poNumber.trim() || busy || uploadingPhoto) return
     setBusy(true)
     setError('')
     try {
@@ -1308,10 +1320,10 @@ export function WarehouseDashboardPage({ session = {} }) {
             </label>
             <label>
               Photo Upload (Optional)
-              <input type="file" accept="image/*" className="form-control" onChange={handlePhotoUpload} />
+              <input type="file" accept="image/*" className="form-control" disabled={busy || uploadingPhoto} onChange={handlePhotoUpload} />
             </label>
-            <button className="primary-button" type="submit" disabled={busy}>
-              <QrCode size={15} /> {busy ? 'Logging GRN...' : 'Confirm Goods Receipt (GRN)'}
+            <button className="primary-button" type="submit" disabled={busy || uploadingPhoto}>
+              <QrCode size={15} /> {uploadingPhoto ? 'Uploading...' : busy ? 'Logging GRN...' : 'Confirm Goods Receipt (GRN)'}
             </button>
           </form>
         </section>

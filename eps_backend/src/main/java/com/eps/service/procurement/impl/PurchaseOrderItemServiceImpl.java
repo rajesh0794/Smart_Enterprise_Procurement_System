@@ -112,7 +112,6 @@ public class PurchaseOrderItemServiceImpl implements PurchaseOrderItemService {
     }
 
     private void applyDtoToEntity(PurchaseOrderItemDto dto, PurchaseOrderItem entity) {
-        entity.setPoItemId(dto.getPoItemId());
         if (dto.getPurchaseOrderId() != null) {
             entity.setPurchaseOrder(purchaseOrderRepository.findById(dto.getPurchaseOrderId())
                 .orElseThrow(() -> new EntityNotFoundException("PurchaseOrder not found with id: " + dto.getPurchaseOrderId())));

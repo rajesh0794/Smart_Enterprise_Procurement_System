@@ -14,9 +14,13 @@ public interface NotificationService {
 
     NotificationDto update(Long id, NotificationDto dto);
 
-    NotificationDto getById(Long id);
+    NotificationDto getById(Long id, Long userId);
 
-    List<NotificationDto> getAll();
+    List<NotificationDto> getAll(Long userId);
+
+    long unreadCount(Long userId);
+
+    NotificationDto markAsRead(Long id, Long userId);
 
     void delete(Long id);
 
