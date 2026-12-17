@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import {
   Activity,
@@ -33,7 +34,7 @@ import {
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0))
 
 export function AdminUsersPage() {
-  const [users, setUsers] = useState([])
+  const [users, setUsers] = useState(null)
   const [roles, setRoles] = useState([])
   const [departments, setDepartments] = useState([])
   const [notice, setNotice] = useState('')
@@ -124,6 +125,8 @@ export function AdminUsersPage() {
       setError(e.response?.data?.message || 'Force logout failed.')
     }
   }
+
+  if (!users) return error ? <p className="error-banner" role="alert">{error}</p> : <LoadingSkeleton variant="list" label="Loading users" />
 
   const managers = users.filter((u) => u.roleName === 'MANAGER')
 
@@ -281,16 +284,18 @@ export function AdminUsersPage() {
 }
 
 export function AdminSecurityPage() {
-  const [attempts, setAttempts] = useState([])
+  const [attempts, setAttempts] = useState(null)
   const [suspiciousIps, setSuspiciousIps] = useState([])
 
   useEffect(() => {
     getAdminLoginAttempts().then((data) => {
       setAttempts(data.attempts || [])
       setSuspiciousIps(data.suspiciousIps || [])
-    }).catch(() => {})
+    }).catch(() => setAttempts(false))
   }, [])
 
+  if (attempts === null) return <LoadingSkeleton variant="list" label="Loading login activity" />
+  if (!attempts) return <p className="error-banner" role="alert">Unable to load login activity.</p>
   return (
     <div className="role-dashboard">
       <div className="page-heading">
@@ -351,7 +356,7 @@ export function AdminSecurityPage() {
 }
 
 export function AdminConfigPage() {
-  const [data, setData] = useState({ costCenters: [], budgets: [], configs: [], suppliers: [] })
+  const [data, setData] = useState(null)
   const [configDraft, setConfigDraft] = useState({})
   const [newCc, setNewCc] = useState({ code: '', name: '', departmentId: '' })
   const [notice, setNotice] = useState('')
@@ -376,6 +381,8 @@ export function AdminConfigPage() {
       })
     return () => { active = false }
   }, [reloadTick])
+
+  if (!data) return error ? <p className="error-banner" role="alert">{error}</p> : <LoadingSkeleton variant="list" label="Loading configuration" />
 
   const saveConfigs = async (e) => {
     e.preventDefault()
@@ -535,10 +542,13 @@ export function AdminHealthPage() {
   const [notice, setNotice] = useState('')
 
   const load = async () => {
-    getAdminSystemHealth().then(setHealth).catch(() => {})
+    getAdminSystemHealth().then(setHealth).catch(() => setHealth(false))
   }
 
   useEffect(() => { load() }, [])
+
+  if (health === null) return <LoadingSkeleton label="Loading system health" />
+  if (!health) return <p className="error-banner" role="alert">Unable to load system health.</p>
 
   const handleRetry = async (eventId) => {
     await retryOutboxEvent(eventId)

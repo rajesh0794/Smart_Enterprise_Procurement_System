@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -198,6 +199,8 @@ function SupplierOperationsPage({ session }) {
     }
   }
 
+  if (loading) return <LoadingSkeleton label="Loading supplier orders" />
+
   return (
     <div className="role-dashboard">
       <div className="page-heading">
@@ -232,9 +235,7 @@ function SupplierOperationsPage({ session }) {
             <div><p className="eyebrow">Vendor Queue</p><h2>Purchase Orders Addressed to You</h2></div>
             <button type="button" className="quiet-button" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
           </div>
-          {loading ? (
-            <p className="muted-copy">Loading purchase orders...</p>
-          ) : orders.length === 0 ? (
+          {orders.length === 0 ? (
             <p className="muted-copy">No purchase orders assigned to your supplier account yet.</p>
           ) : (
             <div className="table-responsive">

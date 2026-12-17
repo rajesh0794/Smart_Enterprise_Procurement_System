@@ -6,6 +6,7 @@ const isDemoMode = import.meta.env?.VITE_DEMO_MODE === 'true'
 const api = axios.create({
   baseURL,
   withCredentials: true,
+  timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -52,6 +53,20 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+// Share simultaneous reads (including StrictMode remounts). Never cache completed results.
+const pendingReads = new Map()
+function readApi(url, options) {
+  const session = readStoredSession()
+  const key = JSON.stringify([session?.accessToken || session?.token, url, options])
+  if (!pendingReads.has(key)) {
+    const request = api.get(url, options).finally(() => {
+      if (pendingReads.get(key) === request) pendingReads.delete(key)
+    })
+    pendingReads.set(key, request)
+  }
+  return pendingReads.get(key)
+}
+
 let pendingRefresh
 
 function updateSession(session) {
@@ -69,7 +84,7 @@ async function refreshSession(session) {
     const { data } = await axios.post(
       `${baseURL}/api/auth/refresh`,
       session.refreshToken ? { refreshToken: session.refreshToken } : {},
-      { withCredentials: true },
+      { withCredentials: true, timeout: 15000 },
     )
     const accessToken = data.accessToken || data.token
     if (!stillCurrent() || !accessToken || data.email !== session.email) {
@@ -84,7 +99,10 @@ async function refreshSession(session) {
 }
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.config?.method !== 'get') pendingReads.clear()
+    return response
+  },
   async (error) => {
     const request = error.config
     if (error.response?.status !== 401 || !request?.sessionToken || request._retry) throw error
@@ -197,8 +215,8 @@ export async function registerUser(credentials) {
 
 export async function getCatalog() {
   const [categoriesResponse, productsResponse] = await Promise.all([
-    api.get('/api/categories'),
-    api.get('/api/products'),
+    readApi('/api/categories'),
+    readApi('/api/products'),
   ])
   return {
     categories: Array.isArray(categoriesResponse.data) ? categoriesResponse.data : [],
@@ -208,7 +226,7 @@ export async function getCatalog() {
 }
 
 export async function getProducts() {
-  const response = await api.get('/api/products')
+  const response = await readApi('/api/products')
   return Array.isArray(response.data) ? response.data : []
 }
 
@@ -252,17 +270,17 @@ export async function createPurchaseRequisitionItem(item) {
 }
 
 export async function getPurchaseRequisitionItems() {
-  const response = await api.get('/api/purchase-requisition-items')
+  const response = await readApi('/api/purchase-requisition-items')
   return response.data
 }
 
 export async function getPurchaseRequisitions() {
-  const response = await api.get('/api/purchase-requisitions')
+  const response = await readApi('/api/purchase-requisitions')
   return response.data
 }
 
 export async function getMyPurchaseRequisitions(userId) {
-  const response = await api.get('/api/purchase-requisitions', { params: { requestedById: userId } })
+  const response = await readApi('/api/purchase-requisitions', { params: { requestedById: userId } })
   return response.data
 }
 
@@ -282,17 +300,17 @@ export async function updatePurchaseRequisitionStatus(id, status, approvedById, 
 }
 
 export async function getRequisitionApprovalTrail(id) {
-  const response = await api.get(`/api/purchase-requisitions/${id}/approval-trail`)
+  const response = await readApi(`/api/purchase-requisitions/${id}/approval-trail`)
   return Array.isArray(response.data) ? response.data : []
 }
 
 export async function getRequisitionReviewContext(id) {
-  const response = await api.get(`/api/purchase-requisitions/${id}/review-context`)
+  const response = await readApi(`/api/purchase-requisitions/${id}/review-context`)
   return response.data
 }
 
 export async function getRequisitionComments(requestId) {
-  const res = await api.get(`/api/purchase-requisitions/${requestId}/comments`)
+  const res = await readApi(`/api/purchase-requisitions/${requestId}/comments`)
   return Array.isArray(res.data) ? res.data : []
 }
 
@@ -312,7 +330,7 @@ export async function resubmitRequisition(requestId, payload = null) {
 }
 
 export async function getPurchaseOrders() {
-  const response = await api.get('/api/purchase-orders')
+  const response = await readApi('/api/purchase-orders')
   return response.data
 }
 
@@ -337,7 +355,7 @@ export async function updatePurchaseOrderStatus(poId, status) {
 }
 
 export async function getPurchaseOrderTracking(purchaseOrderId) {
-  const response = await api.get(`/api/purchase-orders/${purchaseOrderId}/tracking`)
+  const response = await readApi(`/api/purchase-orders/${purchaseOrderId}/tracking`)
   return response.data
 }
 
@@ -347,7 +365,7 @@ export async function updatePurchaseOrderTracking(purchaseOrderId, tracking) {
 }
 
 export async function getGoodsReceiptNotes() {
-  const response = await api.get('/api/goods-receipt-notes')
+  const response = await readApi('/api/goods-receipt-notes')
   return Array.isArray(response.data) ? response.data : []
 }
 
@@ -358,7 +376,7 @@ export async function createGoodsReceiptNote(grnPayload) {
 
 export async function getInvoices(userId) {
   const endpoint = userId ? `/api/invoices/my?userId=${userId}` : '/api/invoices'
-  const response = await api.get(endpoint)
+  const response = await readApi(endpoint)
   return response.data
 }
 
@@ -369,7 +387,7 @@ export async function createInvoice(payload) {
 
 export async function getInvoiceMatch(invoiceId, tolerancePercent = null) {
   const params = tolerancePercent != null ? { tolerancePercent } : {}
-  const res = await api.get(`/api/invoices/${invoiceId}/match`, { params })
+  const res = await readApi(`/api/invoices/${invoiceId}/match`, { params })
   return res.data
 }
 
@@ -384,12 +402,12 @@ export async function disputeInvoice(invoiceId, reason) {
 }
 
 export async function getSuppliers() {
-  const response = await api.get('/api/suppliers')
+  const response = await readApi('/api/suppliers')
   return response.data
 }
 
 export async function getSupplier(supplierId) {
-  const response = await api.get(`/api/suppliers/${supplierId}`)
+  const response = await readApi(`/api/suppliers/${supplierId}`)
   return response.data
 }
 
@@ -399,7 +417,7 @@ export async function createSupplier(supplier) {
 }
 
 export async function getCategories() {
-  const response = await api.get('/api/categories')
+  const response = await readApi('/api/categories')
   return Array.isArray(response.data) ? response.data : []
 }
 
@@ -424,17 +442,17 @@ export async function importCategoriesCsv(csvText) {
 }
 
 export async function getDepartments() {
-  const response = await api.get('/api/departments')
+  const response = await readApi('/api/departments')
   return Array.isArray(response.data) ? response.data : []
 }
 
 export async function getPayments() {
-  const response = await api.get('/api/payments')
+  const response = await readApi('/api/payments')
   return response.data
 }
 
 export async function getPaymentGatewayTransactions() {
-  const response = await api.get('/api/payment-gateway/transactions')
+  const response = await readApi('/api/payment-gateway/transactions')
   return Array.isArray(response.data) ? response.data : []
 }
 
@@ -477,18 +495,18 @@ export async function presignStorageGet(key) {
 }
 
 export async function getAuditLogs() {
-  const response = await api.get('/api/audit-logs')
+  const response = await readApi('/api/audit-logs')
   return response.data
 }
 
 export async function downloadInvoiceCsv(invoiceId) {
-  const response = await api.get(`/api/invoices/${invoiceId}/download`, { responseType: 'blob' })
+  const response = await readApi(`/api/invoices/${invoiceId}/download`, { responseType: 'blob' })
   triggerBlobDownload(response.data, `invoice-${invoiceId}.csv`)
   return true
 }
 
 export async function downloadAdminReportCsv(dataset) {
-  const response = await api.get(`/api/admin/reports/${dataset}/download`, { responseType: 'blob' })
+  const response = await readApi(`/api/admin/reports/${dataset}/download`, { responseType: 'blob' })
   const filename = `${dataset}-${new Date().toISOString().slice(0, 10)}.csv`
   triggerBlobDownload(response.data, filename)
   return { success: true, filename }
@@ -507,12 +525,12 @@ function triggerBlobDownload(blob, filename) {
 
 // Role Dashboard APIs (100% live DB data)
 export async function getEmployeeDashboard(userId) {
-  const res = await api.get(`/api/dashboard/employee/${userId}`)
+  const res = await readApi(`/api/dashboard/employee/${userId}`)
   return res.data
 }
 
 export async function getManagerDashboard(userId) {
-  const res = await api.get(`/api/dashboard/manager/${userId}`)
+  const res = await readApi(`/api/dashboard/manager/${userId}`)
   return res.data
 }
 
@@ -522,58 +540,58 @@ export async function setManagerDelegation(userId, delegateEmail) {
 }
 
 export async function getFinanceDashboard() {
-  const res = await api.get('/api/dashboard/finance/summary')
+  const res = await readApi('/api/dashboard/finance/summary')
   return res.data
 }
 
 export async function getProcurementHeadDashboard() {
-  const res = await api.get('/api/dashboard/head/summary')
+  const res = await readApi('/api/dashboard/head/summary')
   return res.data
 }
 
 export async function getSupplierDashboard(supplierId) {
-  const res = await api.get(`/api/dashboard/supplier/${supplierId}`)
+  const res = await readApi(`/api/dashboard/supplier/${supplierId}`)
   return res.data
 }
 
 export async function getWarehouseDashboard() {
-  const res = await api.get('/api/dashboard/warehouse/summary')
+  const res = await readApi('/api/dashboard/warehouse/summary')
   return res.data
 }
 
 export async function getAuditorDashboard() {
-  const res = await api.get('/api/dashboard/auditor/summary')
+  const res = await readApi('/api/dashboard/auditor/summary')
   return res.data
 }
 
 export async function getAdminDashboardSummary() {
-  const res = await api.get('/api/dashboard/admin/summary')
+  const res = await readApi('/api/dashboard/admin/summary')
   return res.data
 }
 
 export async function getAdminApprovalFunnel() {
-  const res = await api.get('/api/dashboard/admin/approval-funnel')
+  const res = await readApi('/api/dashboard/admin/approval-funnel')
   return res.data
 }
 
 export async function getAdminAnomalies() {
-  const res = await api.get('/api/dashboard/admin/anomalies')
+  const res = await readApi('/api/dashboard/admin/anomalies')
   return res.data
 }
 
 export async function getDepartmentBudgetUtilization(departmentId = 1) {
-  const res = await api.get(`/api/budgets/department/${departmentId}/utilization`)
+  const res = await readApi(`/api/budgets/department/${departmentId}/utilization`)
   return res.data
 }
 
 export async function getPayablesAging() {
-  const res = await api.get('/api/finance/payables-aging')
+  const res = await readApi('/api/finance/payables-aging')
   return res.data
 }
 
 // Admin Control APIs (Users, Login Security, Master Data, System Health)
 export async function getAdminControlUsers() {
-  const res = await api.get('/api/admin/control/users')
+  const res = await readApi('/api/admin/control/users')
   return res.data
 }
 
@@ -603,12 +621,12 @@ export async function forceLogoutAdminUser(userId) {
 }
 
 export async function getAdminLoginAttempts() {
-  const res = await api.get('/api/admin/control/login-attempts')
+  const res = await readApi('/api/admin/control/login-attempts')
   return res.data
 }
 
 export async function getAdminMasterData() {
-  const res = await api.get('/api/admin/control/master-data')
+  const res = await readApi('/api/admin/control/master-data')
   return res.data
 }
 
@@ -633,7 +651,7 @@ export async function toggleSupplierBlacklist(supplierId, blacklisted, reason = 
 }
 
 export async function getAdminSystemHealth() {
-  const res = await api.get('/api/admin/control/system-health')
+  const res = await readApi('/api/admin/control/system-health')
   return res.data
 }
 
@@ -645,7 +663,7 @@ export async function retryOutboxEvent(eventId) {
 // Search, Notifications, Health
 export async function globalSearch(query) {
   try {
-    const res = await api.get('/api/search', { params: { q: query } })
+    const res = await readApi('/api/search', { params: { q: query } })
     return res.data
   } catch {
     return { products: [], suppliers: [], purchaseOrders: [], requisitions: [] }
@@ -654,7 +672,7 @@ export async function globalSearch(query) {
 
 export async function getNotifications() {
   try {
-    const res = await api.get('/api/notifications')
+    const res = await readApi('/api/notifications')
     return Array.isArray(res.data) ? res.data : []
   } catch {
     return []
@@ -663,7 +681,7 @@ export async function getNotifications() {
 
 export async function getUnreadNotificationCount(userId) {
   try {
-    const res = await api.get('/api/notifications/unread-count', { params: userId ? { userId } : {} })
+    const res = await readApi('/api/notifications/unread-count', { params: userId ? { userId } : {} })
     return res.data?.unreadCount ?? 0
   } catch {
     return 0
@@ -677,7 +695,7 @@ export async function markNotificationRead(id) {
 
 export async function getOutboxEvents() {
   try {
-    const res = await api.get('/api/outbox-events')
+    const res = await readApi('/api/outbox-events')
     return Array.isArray(res.data) ? res.data : []
   } catch {
     return []
@@ -690,7 +708,7 @@ export function getApiBaseUrl() {
 
 export async function checkApiHealth() {
   try {
-    const res = await api.get('/api/health', { timeout: 5000 })
+    const res = await readApi('/api/health', { timeout: 5000 })
     return { ok: true, status: res.data?.status || 'UP', url: baseURL }
   } catch {
     return { ok: false, status: 'OFFLINE', url: baseURL }
@@ -698,7 +716,7 @@ export async function checkApiHealth() {
 }
 
 export function subscribeToLiveNotifications(token, onEvent) {
-  if (!token || typeof EventSource === 'undefined') {
+  if (!token || token.startsWith('demo-') || typeof EventSource === 'undefined') {
     return () => {}
   }
 

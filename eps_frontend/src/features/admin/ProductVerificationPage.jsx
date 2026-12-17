@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -567,6 +568,8 @@ function ProductVerificationPage() {
     downloadCsvFile(`products-${slug}-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...lines].join('\n'))
   }
 
+  if (isLoading && !categories.length && !products.length) return <LoadingSkeleton variant="list" label="Loading catalog" />
+
   return (
     <div className="product-verification-page">
       <div className="page-heading">
@@ -668,7 +671,7 @@ function ProductVerificationPage() {
         </div>
 
         {isLoading && categories.length === 0 ? (
-          <div className="catalog-loading">Loading categories...</div>
+          <LoadingSkeleton variant="rows" label="Loading categories" />
         ) : visibleCategories.length === 0 ? (
           <div className="catalog-loading">No categories match your filter. Click New Category or Import CSV to add categories.</div>
         ) : (

@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useMemo, useState } from 'react'
 import { Check, LayoutGrid, Plus, Search, ShoppingBag, Tag } from 'lucide-react'
 import { getCatalog } from '../../services/authApi'
@@ -39,7 +40,7 @@ function CatalogPage({ onNavigate }) {
         setProducts(liveProducts)
       })
       .catch(() => setErrorMsg('Unable to load catalog from backend API.'))
-      .finally(() => setIsLoading(false))
+      .finally(() => { if (isCurrent) setIsLoading(false) })
     return () => { isCurrent = false }
   }, [])
 
@@ -129,7 +130,7 @@ function CatalogPage({ onNavigate }) {
         </div>
 
         {isLoading ? (
-          <div className="catalog-loading">Loading catalog product list...</div>
+          <LoadingSkeleton variant="rows" label="Loading products" />
         ) : visibleProducts.length === 0 ? (
           <div className="empty-inline-state">
             <Tag size={22} />

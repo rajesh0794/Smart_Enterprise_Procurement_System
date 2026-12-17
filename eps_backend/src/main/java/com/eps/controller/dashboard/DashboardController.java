@@ -95,15 +95,17 @@ public class DashboardController {
         long rejected = myReqs.stream().filter(r -> "REJECTED".equalsIgnoreCase(r.getStatus())
                 || "CHANGES_REQUESTED".equalsIgnoreCase(r.getStatus())).count();
 
-        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals();
+        var missingTotals = myReqs.stream()
+                .filter(r -> r.getTotalAmount() == null || r.getTotalAmount().signum() <= 0)
+                .map(PurchaseRequisition::getRequestId).toList();
+        Map<Long, BigDecimal> reqTotals = missingTotals.isEmpty() ? Map.of()
+                : computeRequisitionTotals(requisitionItemRepository.findByPurchaseRequisition_RequestIdInOrderByItemId(missingTotals));
         BigDecimal totalSpend = myReqs.stream()
                 .map(r -> r.getTotalAmount() != null && r.getTotalAmount().compareTo(BigDecimal.ZERO) > 0
                         ? r.getTotalAmount() : reqTotals.getOrDefault(r.getRequestId(), BigDecimal.ZERO))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        List<PurchaseOrder> myPos = purchaseOrderRepository.findAll().stream()
-                .filter(po -> po.getRequestedBy() != null && Objects.equals(po.getRequestedBy().getUserId(), userId))
-                .toList();
+        List<PurchaseOrder> myPos = purchaseOrderRepository.findByRequestedBy_UserIdOrderByPoIdDesc(userId);
         long inTransit = myPos.stream()
                 .filter(po -> !"DELIVERED".equalsIgnoreCase(po.getStatus())
                         && !"PAID".equalsIgnoreCase(po.getStatus())
@@ -127,9 +129,8 @@ public class DashboardController {
                 : BigDecimal.ZERO;
 
         List<Map<String, Object>> monthlySeries = buildMonthlySpendSeries(myReqs, reqTotals);
-        List<Map<String, Object>> quickTemplates = productRepository.findAll().stream()
-                .filter(p -> Boolean.TRUE.equals(p.getVerified()) && "ACTIVE".equalsIgnoreCase(p.getStatus()))
-                .limit(4)
+        List<Map<String, Object>> quickTemplates = productRepository
+                .findTop4ByVerifiedTrueAndStatusIgnoreCaseOrderByProductId("ACTIVE").stream()
                 .map(p -> Map.<String, Object>of(
                         "productId", p.getProductId(),
                         "sku", p.getSku() != null ? p.getSku() : "SKU-" + p.getProductId(),
@@ -140,9 +141,17 @@ public class DashboardController {
                 ))
                 .toList();
 
-        List<Map<String, Object>> poTimelines = myPos.stream().limit(6).map(po -> {
-            PackageTracking trk = packageTrackingRepository.findByPurchaseOrder_PoId(po.getPoId()).orElse(null);
-            boolean hasGrn = !grnRepository.findByPurchaseOrder_PoId(po.getPoId()).isEmpty();
+        var recentOrders = myPos.stream().limit(6).toList();
+        var orderIds = recentOrders.stream().map(PurchaseOrder::getPoId).toList();
+        Map<Long, PackageTracking> tracking = orderIds.isEmpty() ? Map.of()
+                : packageTrackingRepository.findByPurchaseOrder_PoIdIn(orderIds).stream()
+                        .collect(Collectors.toMap(t -> t.getPurchaseOrder().getPoId(), t -> t, (first, other) -> first));
+        Set<Long> received = orderIds.isEmpty() ? Set.of()
+                : grnRepository.findByPurchaseOrder_PoIdIn(orderIds).stream()
+                        .map(note -> note.getPurchaseOrder().getPoId()).collect(Collectors.toSet());
+        List<Map<String, Object>> poTimelines = recentOrders.stream().map(po -> {
+            PackageTracking trk = tracking.get(po.getPoId());
+            boolean hasGrn = received.contains(po.getPoId());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("poId", po.getPoId());
             row.put("poNumber", po.getPoNumber());
@@ -193,7 +202,10 @@ public class DashboardController {
                 .filter(r -> deptIds.isEmpty() || (r.getDepartment() != null && deptIds.contains(r.getDepartment().getDepartmentId())))
                 .toList();
 
-        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals();
+        var allItems = requisitionItemRepository.findAll();
+        var itemsByRequest = allItems.stream().filter(i -> i.getPurchaseRequisition() != null)
+                .collect(Collectors.groupingBy(i -> i.getPurchaseRequisition().getRequestId()));
+        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals(allItems);
         List<PurchaseRequisition> awaitingL1 = deptReqs.stream()
                 .filter(r -> "PENDING_APPROVAL".equalsIgnoreCase(r.getStatus())
                         && (r.getCurrentStage() == null || r.getCurrentStage() == 1))
@@ -216,7 +228,7 @@ public class DashboardController {
                 .count();
 
         List<Map<String, Object>> queueRows = awaitingL1.stream().map(r -> {
-            List<PurchaseRequisitionItem> items = requisitionItemRepository.findByPurchaseRequisition_RequestId(r.getRequestId());
+            List<PurchaseRequisitionItem> items = itemsByRequest.getOrDefault(r.getRequestId(), List.of());
             String itemSummary = items.isEmpty() ? (r.getRemarks() != null ? r.getRemarks() : "Items")
                     : items.stream()
                         .map(it -> (it.getQuantity() != null ? it.getQuantity() : 1) + " × "
@@ -380,7 +392,10 @@ public class DashboardController {
             return row;
         }).toList();
 
-        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals();
+        var allItems = requisitionItemRepository.findAll();
+        var itemsByRequest = allItems.stream().filter(i -> i.getPurchaseRequisition() != null)
+                .collect(Collectors.groupingBy(i -> i.getPurchaseRequisition().getRequestId()));
+        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals(allItems);
         List<Supplier> activeSuppliers = supplierRepository.findAll().stream()
                 .filter(s -> !Boolean.TRUE.equals(s.getBlacklisted()))
                 .toList();
@@ -393,7 +408,7 @@ public class DashboardController {
                             .filter(b -> Objects.equals(b.get("departmentId"), dId))
                             .findFirst().orElse(Map.of());
                     BigDecimal avail = (BigDecimal) bInfo.getOrDefault("available", BigDecimal.ZERO);
-                    List<PurchaseRequisitionItem> reqItems = requisitionItemRepository.findByPurchaseRequisition_RequestId(r.getRequestId());
+                    List<PurchaseRequisitionItem> reqItems = itemsByRequest.getOrDefault(r.getRequestId(), List.of());
                     PurchaseRequisitionItem firstItem = reqItems.isEmpty() ? null : reqItems.get(0);
                     int qty = firstItem != null && firstItem.getQuantity() != null && firstItem.getQuantity() > 0 ? firstItem.getQuantity() : 1;
                     BigDecimal unitPrice = firstItem != null && firstItem.getEstimatedPrice() != null
@@ -490,18 +505,23 @@ public class DashboardController {
     public Map<String, Object> headSummary() {
         BigDecimal tier1Max = getConfigDecimal("threshold.tier1.max", BigDecimal.valueOf(50000));
         BigDecimal tier2Max = getConfigDecimal("threshold.tier2.max", BigDecimal.valueOf(500000));
-        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals();
+        var allItems = requisitionItemRepository.findAll();
+        var itemsByRequest = allItems.stream().filter(i -> i.getPurchaseRequisition() != null)
+                .collect(Collectors.groupingBy(i -> i.getPurchaseRequisition().getRequestId()));
+        Map<Long, BigDecimal> reqTotals = computeRequisitionTotals(allItems);
 
+        List<PurchaseOrder> allPos = purchaseOrderRepository.findAll();
+        Set<Long> converted = allPos.stream()
+                .filter(po -> po.getPurchaseRequisition() != null)
+                .map(po -> po.getPurchaseRequisition().getRequestId()).collect(Collectors.toSet());
         List<PurchaseRequisition> stage3Queue = requisitionRepository.findAll().stream()
                 .filter(r -> ("IN_REVIEW".equalsIgnoreCase(r.getStatus()) && Objects.equals(r.getCurrentStage(), 3))
-                        || ("APPROVED".equalsIgnoreCase(r.getStatus()) && purchaseOrderRepository.findAll().stream()
-                                .noneMatch(po -> po.getPurchaseRequisition() != null
-                                        && Objects.equals(po.getPurchaseRequisition().getRequestId(), r.getRequestId()))))
+                        || ("APPROVED".equalsIgnoreCase(r.getStatus()) && !converted.contains(r.getRequestId())))
                 .toList();
 
         List<Map<String, Object>> queueRows = stage3Queue.stream().map(r -> {
             BigDecimal amt = resolveReqAmount(r, reqTotals);
-            List<PurchaseRequisitionItem> items = requisitionItemRepository.findByPurchaseRequisition_RequestId(r.getRequestId());
+            List<PurchaseRequisitionItem> items = itemsByRequest.getOrDefault(r.getRequestId(), List.of());
             Long productId = !items.isEmpty() && items.get(0).getProduct() != null ? items.get(0).getProduct().getProductId() : null;
             List<Map<String, Object>> quotes = productId != null
                     ? vendorQuoteRepository.findByProduct_ProductIdOrderByUnitPriceAsc(productId).stream()
@@ -552,7 +572,6 @@ public class DashboardController {
             return row;
         }).toList();
 
-        List<PurchaseOrder> allPos = purchaseOrderRepository.findAll();
         BigDecimal totalPoSpend = allPos.stream()
                 .map(po -> po.getGrandTotal() != null ? po.getGrandTotal() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -1090,8 +1109,12 @@ public class DashboardController {
     }
 
     private Map<Long, BigDecimal> computeRequisitionTotals() {
+        return computeRequisitionTotals(requisitionItemRepository.findAll());
+    }
+
+    private Map<Long, BigDecimal> computeRequisitionTotals(List<PurchaseRequisitionItem> items) {
         Map<Long, BigDecimal> totals = new HashMap<>();
-        for (PurchaseRequisitionItem item : requisitionItemRepository.findAll()) {
+        for (PurchaseRequisitionItem item : items) {
             if (item.getPurchaseRequisition() != null) {
                 Long reqId = item.getPurchaseRequisition().getRequestId();
                 BigDecimal unitPrice = item.getEstimatedPrice() != null ? item.getEstimatedPrice() : BigDecimal.ZERO;

@@ -2,15 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('eps-theme') === 'dark' ? 'dark' : 'light'
+      } catch {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
+    <style>
+      html[data-theme="dark"] { background-color: #1b1715; color-scheme: dark; }
+      .boot-placeholder { margin: 10vh auto; width: min(88%, 840px); color: #96765c26; }
+      .boot-placeholder div { background: currentColor; height: 8rem; border-radius: 12px; margin-bottom: 1.25rem; }
+      .boot-placeholder div:first-child { width: 38%; height: 2rem; }
+    </style>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Enterprise Procurement System</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-placeholder" role="status" aria-label="Loading procurement workspace">
+        <div></div><div></div><div></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

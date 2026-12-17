@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -128,6 +129,8 @@ export function ManagerDashboardPage({ session = {}, onNavigate }) {
     }
   }
 
+  if (loading) return <LoadingSkeleton />
+
   const queue = Array.isArray(data?.queue) ? data.queue : []
 
   return (
@@ -178,9 +181,7 @@ export function ManagerDashboardPage({ session = {}, onNavigate }) {
             </div>
             <button className="quiet-button" type="button" onClick={load}><RefreshCw size={14} /> Refresh</button>
           </div>
-          {loading ? (
-            <p className="muted-copy">Loading department requests...</p>
-          ) : queue.length === 0 ? (
+          {queue.length === 0 ? (
             <p className="muted-copy">All pending department requisitions have been processed.</p>
           ) : (
             <div className="table-responsive">
@@ -337,20 +338,28 @@ export function FinanceDashboardPage({ session = {} }) {
   useEffect(() => {
     let active = true
     Promise.all([getFinanceDashboard(), getPayablesAging()])
-      .then(async ([s, a]) => {
+      .then(([s, a]) => {
         if (!active) return
         setSummary(s)
         setAging(a)
-        if (Array.isArray(s?.invoiceMatches) && s.invoiceMatches.length > 0) {
-          const firstMatch = await getInvoiceMatch(s.invoiceMatches[0].invoiceId, Number(toleranceInput)).catch(() => null)
-          if (active && firstMatch) setMatchResult((prev) => prev || firstMatch)
-        }
+
       })
       .catch((e) => {
         if (active) setError(e.response?.data?.message || 'Unable to load Finance data.')
       })
     return () => { active = false }
-  }, [reloadTick, toleranceInput])
+  }, [reloadTick])
+
+  const firstInvoice = summary?.invoiceMatches?.[0]?.invoiceId
+  const selectedInvoice = matchResult?.invoiceId || firstInvoice
+  useEffect(() => {
+    if (!selectedInvoice) return
+    let active = true
+    getInvoiceMatch(selectedInvoice, Number(toleranceInput))
+      .then(result => { if (active) setMatchResult(result) })
+      .catch(() => { if (active) setError('Could not load invoice match.') })
+    return () => { active = false }
+  }, [selectedInvoice, toleranceInput])
 
   const getPriceDraft = (req) => {
     const existing = priceDrafts[req.requestId]
@@ -478,6 +487,8 @@ export function FinanceDashboardPage({ session = {} }) {
       setBusy(false)
     }
   }
+
+  if (!summary && !error) return <LoadingSkeleton />
 
   const budgets = Array.isArray(summary?.budgets) ? summary.budgets : []
   const stage2Queue = Array.isArray(summary?.stage2Queue) ? summary.stage2Queue : []
@@ -825,6 +836,8 @@ export function ProcurementHeadDashboardPage({ session = {} }) {
       .catch((e) => { if (active) setError(e.response?.data?.message || 'Unable to load Procurement Head dashboard.') })
     return () => { active = false }
   }, [reloadTick])
+
+  if (!data && !error) return <LoadingSkeleton />
 
   const openConvert = (req) => {
     const quotes = Array.isArray(req.vendorQuotes) ? req.vendorQuotes : []
@@ -1199,6 +1212,8 @@ export function WarehouseDashboardPage({ session = {} }) {
   }, [reloadTick])
 
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
+  if (!summary && !error) return <LoadingSkeleton />
+
   const handlePhotoUpload = async (e) => {
     const input = e.target
     const file = input.files?.[0]
@@ -1399,7 +1414,7 @@ export function AuditorDashboardPage({ session = {} }) {
   const [selectedTrail, setSelectedTrail] = useState(null)
 
   useEffect(() => {
-    getAuditorDashboard().then(setData).catch(() => {})
+    getAuditorDashboard().then(setData).catch(() => setData(false))
   }, [])
 
   const reqs = useMemo(() => {
@@ -1420,6 +1435,9 @@ export function AuditorDashboardPage({ session = {} }) {
       return true
     })
   }, [data, supplierFilter, dateFrom, dateTo])
+
+  if (data === null) return <LoadingSkeleton />
+  if (!data) return <p className="error-banner" role="alert">Unable to load audit records.</p>
 
   const departments = Array.from(new Set((data?.requisitionReview || []).map((r) => r.departmentName).filter(Boolean)))
   const suppliers = Array.from(new Set((data?.supplierReview || []).map((s) => s.supplierName).filter(Boolean)))

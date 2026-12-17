@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import {
   Activity,
@@ -12,7 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import RequestTable from '../../components/procurement/RequestTable'
-import { getDepartmentBudgetUtilization, getEmployeeDashboard } from '../../services/authApi'
+import { getEmployeeDashboard } from '../../services/authApi'
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0))
 const getGreeting = (hour) => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
@@ -75,29 +76,22 @@ function BudgetRing({ percent = 0, allocated = 0, utilized = 0, reserved = 0, av
   )
 }
 
-function DashboardPage({ session = {}, requests = [], onNavigate, onRefreshRequests, onToast }) {
+function DashboardPage({ session = {}, requests = [], requestsLoading, refreshVersion, onNavigate, onRefreshRequests, onToast }) {
   const [summary, setSummary] = useState(null)
-  const [budget, setBudget] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     const uid = session?.userId || session?.id
-    const deptId = session?.departmentId
-    if (!uid) {
-      return () => { active = false }
-    }
-    Promise.all([
-      getEmployeeDashboard(uid).catch(() => null),
-      deptId ? getDepartmentBudgetUtilization(deptId).catch(() => null) : Promise.resolve(null),
-    ]).then(([dashData, budgetData]) => {
-      if (!active) return
-      if (dashData) setSummary(dashData)
-      if (budgetData) setBudget(budgetData)
-      setLoading(false)
-    })
+    if (!uid) return
+    getEmployeeDashboard(uid)
+      .then((data) => { if (active) setSummary(data) })
+      .catch(() => { if (active) setSummary(null) })
+      .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [session?.userId, session?.id, session?.departmentId, requests.length])
+  }, [session?.userId, session?.id, refreshVersion])
+
+  if (loading) return <LoadingSkeleton />
 
   const currentDate = new Date()
   const draftCount = summary?.draftCount ?? requests.filter((r) => r.isDraft || r.status === 'DRAFT').length
@@ -108,11 +102,11 @@ function DashboardPage({ session = {}, requests = [], onNavigate, onRefreshReque
   const avgApprovalHours = summary?.avgApprovalHours ?? 0
   const totalAmount = summary?.totalSpend ?? requests.reduce((sum, r) => sum + Number(r.amount || 0), 0)
 
-  const allocated = budget?.allocatedAmount ?? summary?.budgetAllocated ?? 0
-  const utilized = budget?.utilizedAmount ?? summary?.budgetUtilized ?? 0
-  const reserved = budget?.reservedAmount ?? summary?.budgetReserved ?? 0
-  const available = budget?.remainingAmount ?? summary?.budgetAvailable ?? Math.max(0, allocated - utilized - reserved)
-  const utilPct = budget?.utilizationPercent ?? (allocated > 0 ? ((utilized + reserved) / allocated) * 100 : 0)
+  const allocated = summary?.budgetAllocated ?? 0
+  const utilized = summary?.budgetUtilized ?? 0
+  const reserved = summary?.budgetReserved ?? 0
+  const available = summary?.budgetAvailable ?? Math.max(0, allocated - utilized - reserved)
+  const utilPct = (allocated > 0 ? ((utilized + reserved) / allocated) * 100 : 0)
 
   const monthlySeries = Array.isArray(summary?.monthlySpendSeries) ? summary.monthlySpendSeries : []
   const maxTrend = Math.max(...monthlySeries.map((m) => Number(m.amount || 0)), 1)
@@ -212,9 +206,7 @@ function DashboardPage({ session = {}, requests = [], onNavigate, onRefreshReque
             </div>
             <span className="soft-pill">INR · Live DB</span>
           </div>
-          {loading && !monthlySeries.length ? (
-            <p className="muted-copy">Loading requisition spend history...</p>
-          ) : monthlySeries.length === 0 ? (
+          {monthlySeries.length === 0 ? (
             <p className="muted-copy">No requisition spend recorded in the last 6 months.</p>
           ) : (
             <div className="bar-chart-grid">
@@ -247,7 +239,7 @@ function DashboardPage({ session = {}, requests = [], onNavigate, onRefreshReque
             utilized={utilized}
             reserved={reserved}
             available={available}
-            warning={Boolean(budget?.warningThresholdReached) || utilPct >= 80}
+            warning={utilPct >= 80}
           />
         </section>
       </div>
@@ -323,12 +315,12 @@ function DashboardPage({ session = {}, requests = [], onNavigate, onRefreshReque
             View all <ArrowRight size={15} />
           </button>
         </div>
-        <RequestTable
+        {requestsLoading ? <LoadingSkeleton variant="rows" label="Loading requisitions" /> : <RequestTable
           requests={requests.slice(0, 8)}
           session={session}
           onRefreshRequests={onRefreshRequests}
           onToast={onToast}
-        />
+        />}
       </section>
     </>
   )

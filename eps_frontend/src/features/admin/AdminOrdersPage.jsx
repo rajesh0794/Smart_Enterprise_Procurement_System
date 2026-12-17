@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
@@ -493,6 +494,8 @@ function AdminOrdersPage({ onNavigate, session, initialTab = 'ORDERS' }) {
     })
     setTimeout(() => setNotice(''), 5000)
   }
+
+  if (isLoading && !orders.length && !invoices.length) return <LoadingSkeleton variant="list" label="Loading orders and invoices" />
 
   return (
     <div className="admin-orders-page">

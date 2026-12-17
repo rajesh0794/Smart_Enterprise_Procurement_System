@@ -1,3 +1,4 @@
+import LoadingSkeleton from '../../components/common/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import {
   Activity,
@@ -30,7 +31,7 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
 }).format(Number(value || 0))
 
 function AdminDashboardPage({ session, onNavigate }) {
-  const [summary, setSummary] = useState(null)
+  const [summary, setSummary] = useState()
   const [funnel, setFunnel] = useState([])
   const [anomalies, setAnomalies] = useState([])
   const [categories, setCategories] = useState([])
@@ -38,15 +39,16 @@ function AdminDashboardPage({ session, onNavigate }) {
 
   useEffect(() => {
     let active = true
+    getAdminDashboardSummary().then((data) => {
+      if (active) setSummary(data)
+    }).catch(() => { if (active) setSummary(null) })
     Promise.all([
-      getAdminDashboardSummary().catch(() => null),
       getAdminApprovalFunnel().catch(() => []),
       getAdminAnomalies().catch(() => []),
       getCategories().catch(() => []),
       getProducts().catch(() => []),
-    ]).then(([sumData, funnelData, anomalyData, catData, prodData]) => {
+    ]).then(([funnelData, anomalyData, catData, prodData]) => {
       if (!active) return
-      if (sumData) setSummary(sumData)
       if (Array.isArray(funnelData)) setFunnel(funnelData)
       if (Array.isArray(anomalyData)) setAnomalies(anomalyData)
       if (Array.isArray(catData)) setCategories(catData)
@@ -67,6 +69,9 @@ function AdminDashboardPage({ session, onNavigate }) {
     }
     onNavigate('admin-products')
   }
+
+  if (summary === undefined) return <LoadingSkeleton />
+  if (!summary) return <p role="alert" className="error-banner">Unable to load the administration dashboard.</p>
 
   const cycleTimes = Array.isArray(summary?.cycleTimes) ? summary.cycleTimes : []
   const supplierScorecards = Array.isArray(summary?.supplierScorecards) ? summary.supplierScorecards : []

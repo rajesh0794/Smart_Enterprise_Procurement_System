@@ -22,6 +22,7 @@ import {
   Sun,
   X,
 } from 'lucide-react'
+import LoadingSkeleton from './components/common/LoadingSkeleton'
 import EpsLogo from './components/common/EpsLogo'
 import LoginPage from './features/auth/LoginPage'
 import CatalogPage from './features/catalog/CatalogPage'
@@ -52,7 +53,6 @@ import {
   getMyPurchaseRequisitions,
   getNotifications,
   getPurchaseRequisitions,
-  getPurchaseRequisitionItems,
   readStoredSession,
   writeStoredSession,
   globalSearch,
@@ -213,16 +213,17 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
   })
 
   useEffect(() => {
+    let active = true
     let prefill = null
     try {
       prefill = JSON.parse(localStorage.getItem('eps-raise-prefill') || 'null')
-      localStorage.removeItem('eps-raise-prefill')
     } catch {
       prefill = null
     }
 
     getDepartments()
       .then((departmentList) => {
+        if (!active) return
         const activeDepartments = Array.isArray(departmentList)
           ? departmentList.filter((department) => department.status !== 'INACTIVE')
           : []
@@ -247,6 +248,8 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
 
     getCatalog()
       .then((catalog) => {
+        if (!active) return
+        localStorage.removeItem('eps-raise-prefill')
         const liveCategories = Array.isArray(catalog.categories)
           ? catalog.categories.filter((category) => category.status !== 'INACTIVE').map((category) => ({
             ...category,
@@ -286,7 +289,8 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         })
       })
       .catch(() => setError('Unable to load catalog from backend API.'))
-      .finally(() => setIsLoadingProducts(false))
+      .finally(() => { if (active) setIsLoadingProducts(false) })
+    return () => { active = false }
   }, [defaultRequiredDate, session?.departmentId])
 
   const update = (event) => {
@@ -442,6 +446,7 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
         </div>
       )}
       {error && <div className="error-banner" role="alert">{error}</div>}
+      {isLoadingProducts ? <LoadingSkeleton variant="rows" label="Loading request form" /> : (
       <form className="request-form" onSubmit={submit}>
         <div className="form-main">
           <section className="content-panel">
@@ -585,6 +590,7 @@ function RaiseRequestPage({ session, onSubmitted, onNavigate }) {
           </button>
         </aside>
       </form>
+      )}
 
       {submittedModal && (
         <div className="modal-overlay" onClick={() => setSubmittedModal(null)}>
@@ -719,7 +725,7 @@ function RequestsPage({ requests, isLoading, onNavigate, isAdmin, session, onRef
       </div>
       <section className="content-panel">
         {isLoading ? (
-          <div className="catalog-loading">Loading requisitions from the database...</div>
+          <LoadingSkeleton variant="rows" label="Loading requisitions" />
         ) : (
           <RequestTable requests={filtered} session={session} onRefreshRequests={onRefreshRequests} onToast={onToast} />
         )}
@@ -810,7 +816,6 @@ function Workspace({ session, onLogout }) {
   const canApproveAll = isAdmin || role === 'MANAGER' || role === 'PROCUREMENT_HEAD' || role === 'FINANCE' || role === 'AUDITOR'
   const menuGroups = useMemo(() => getMenuForRole(role), [role])
   const flatNavItems = useMemo(() => menuGroups.flatMap((g) => g.items), [menuGroups])
-  const requestStorageKey = `eps-requests-${session?.userId || 'unknown'}`
   const defaultView = roleMeta.defaultView || 'dashboard'
 
   const [activeView, setActiveView] = useState(() => {
@@ -835,7 +840,7 @@ function Workspace({ session, onLogout }) {
 
   const [mobileOpen, setMobileOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('eps-sidebar-collapsed') === '1')
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('eps-theme') === 'dark')
+  const [darkMode, setDarkMode] = useState(() => document.documentElement.dataset.theme === 'dark')
   const [toastMsg, setToastMsg] = useState('')
   const [notifications, setNotifications] = useState([])
   const unreadCount = notifications.filter((n) => !n.isRead).length
@@ -849,6 +854,11 @@ function Workspace({ session, onLogout }) {
 
   const [requests, setRequests] = useState([])
   const [isLoadingRequests, setIsLoadingRequests] = useState(!isSupplier)
+  const [loadingNotifications, setLoadingNotifications] = useState(!isSupplier)
+  const needsRequests = !isSupplier && (
+    flatNavItems.some(item => item.badgeKey === 'pendingRequests') ||
+    ['dashboard', 'requests', 'approvals', 'admin-approvals'].includes(activeView)
+  )
 
   const showToast = (msg) => {
     setToastMsg(msg)
@@ -866,6 +876,7 @@ function Workspace({ session, onLogout }) {
         setNotifOpen(false)
         setPaletteOpen((open) => !open)
       } else if (e.key === 'Escape') {
+        setMobileOpen(false)
         setPaletteOpen(false)
         setNotifOpen(false)
       }
@@ -918,14 +929,19 @@ function Workspace({ session, onLogout }) {
     return () => {
       active = false
     }
-  }, [reloadTick])
+  }, [])
 
   useEffect(() => {
     if (!paletteOpen) return
-    const timer = window.setTimeout(() => {
-      globalSearch(paletteQuery).then(setPaletteResults)
-    }, 180)
-    return () => window.clearTimeout(timer)
+    let active = true
+    const timer = window.setTimeout(async () => {
+      const results = paletteQuery.trim() ? await globalSearch(paletteQuery) : {}
+      if (active) setPaletteResults(results)
+    }, 150)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [paletteQuery, paletteOpen])
 
   useEffect(() => {
@@ -933,6 +949,7 @@ function Workspace({ session, onLogout }) {
     let active = true
     getNotifications().then((list) => {
       if (!active) return
+      setLoadingNotifications(false)
       setNotifications((current) => {
         const ids = new Set(list.map((n) => n.notificationId))
         return [...current.filter((n) => !ids.has(n.notificationId)), ...list]
@@ -947,48 +964,28 @@ function Workspace({ session, onLogout }) {
       active = false
       unsubscribe()
     }
-  }, [isSupplier, session?.accessToken, session?.token, reloadTick])
+  }, [isSupplier, session?.accessToken, session?.token])
 
   useEffect(() => {
-    if (isSupplier) {
-      return undefined
-    }
+    if (!needsRequests) return
 
     let isCurrent = true
     const requestLoader = canApproveAll
       ? getPurchaseRequisitions()
       : getMyPurchaseRequisitions(session?.userId)
 
-    Promise.all([
-      requestLoader,
-      getPurchaseRequisitionItems().catch(() => []),
-    ])
-      .then(([reqData, itemsData]) => {
-        if (isCurrent && Array.isArray(reqData)) {
-          const itemsByReqId = new Map()
-          if (Array.isArray(itemsData)) {
-            itemsData.forEach((it) => {
-              if (it.purchaseRequisitionId) {
-                const existing = itemsByReqId.get(it.purchaseRequisitionId) || []
-                existing.push(it)
-                itemsByReqId.set(it.purchaseRequisitionId, existing)
-              }
-            })
-          }
-
-          const apiRequests = reqData.map((rawReq) => {
-            const reqItems = itemsByReqId.get(rawReq.requestId) || []
-            const itemTotal = reqItems.reduce((sum, it) => sum + (Number(it.estimatedPrice || 0) * Number(it.quantity || 1)), 0)
-            const itemTitle = rawReq.items?.[0]?.productName || reqItems[0]?.remarks || rawReq.remarks?.split(':')[1]?.trim() || rawReq.remarks
-            return normalizeRequest({
-              ...rawReq,
-              amount: rawReq.totalAmount || rawReq.amount || (itemTotal > 0 ? itemTotal : 0),
-              title: rawReq.title || itemTitle,
-            })
+    requestLoader
+      .then((reqData) => {
+        if (!isCurrent || !Array.isArray(reqData)) return
+        setRequests(reqData.map((req) => {
+          const items = req.items || []
+          return normalizeRequest({
+            ...req,
+            amount: req.totalAmount || req.amount || items.reduce((sum, item) =>
+              sum + Number(item.estimatedPrice || 0) * Number(item.quantity || 1), 0),
+            title: req.title || items[0]?.productName || items[0]?.remarks,
           })
-
-          setRequests(apiRequests)
-        }
+        }))
       })
       .catch(() => {
         if (isCurrent) showToast('Unable to refresh requisitions. Please try again.')
@@ -1000,10 +997,14 @@ function Workspace({ session, onLogout }) {
     return () => {
       isCurrent = false
     }
-  }, [session?.accessToken, session?.token, session?.userId, isSupplier, canApproveAll, requestStorageKey, reloadTick])
+  }, [session?.userId, needsRequests, canApproveAll, reloadTick])
 
   const navigate = (view) => {
     const targetView = isEmployee && !EMPLOYEE_ALLOWED_VIEWS.includes(view) ? defaultView : view
+    if (targetView !== activeView) {
+      document.querySelector('.workspace-body')?.scrollTo(0, 0)
+      window.scrollTo(0, 0)
+    }
     setActiveView(targetView)
     localStorage.setItem('eps-active-view', targetView)
     const url = new URL(window.location.href)
@@ -1090,7 +1091,7 @@ function Workspace({ session, onLogout }) {
   }, [requests, unreadCount])
 
   const renderView = () => {
-    const approvalsEl = (
+    const approvalsEl = isLoadingRequests ? <LoadingSkeleton variant="list" label="Loading approvals" /> : (
       <AdminApprovalsPage
         session={session}
         requests={requests}
@@ -1109,6 +1110,8 @@ function Workspace({ session, onLogout }) {
     const productsEl = <ProductVerificationPage onNavigate={navigate} />
     const dashboardEl = (
       <DashboardPage
+        requestsLoading={isLoadingRequests}
+        refreshVersion={reloadTick}
         session={session}
         requests={requests}
         onNavigate={navigate}
@@ -1170,7 +1173,7 @@ function Workspace({ session, onLogout }) {
         <AdminDashboardPage session={session} requests={requests} onNavigate={navigate} />
       ),
       catalog: <CatalogPage session={session} onNavigate={navigate} onLogout={onLogout} />,
-      'notifications-view': (
+      'notifications-view': loadingNotifications ? <LoadingSkeleton variant="list" label="Loading notifications" /> : (
         <NotificationsView
           notifications={notifications}
           onMarkRead={handleMarkNotificationRead}
@@ -1196,11 +1199,11 @@ function Workspace({ session, onLogout }) {
           aria-hidden="true"
         />
       )}
-      <aside className={`workspace-sidebar ${mobileOpen ? 'open' : ''}`}>
+      <aside id="workspace-sidebar" className={`workspace-sidebar ${mobileOpen ? 'open' : ''}`}>
         <div className="workspace-brand">
           <EpsLogo dark />
           <div className="sidebar-brand-actions">
-            <button type="button" className="collapse-desktop-btn" onClick={toggleSidebar} aria-label="Collapse sidebar">
+            <button type="button" className="collapse-desktop-btn" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
               {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>
             <button type="button" className="close-mobile-btn" onClick={() => setMobileOpen(false)} aria-label="Close menu">
@@ -1259,7 +1262,7 @@ function Workspace({ session, onLogout }) {
 
       <div className="workspace-body">
         <header className="workspace-topbar">
-          <button className="menu-button" type="button" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+          <button className="menu-button" type="button" onClick={() => setMobileOpen(true)} aria-label="Open menu" aria-expanded={mobileOpen} aria-controls="workspace-sidebar">
             <Menu size={20} />
           </button>
           <div className="topbar-title">
@@ -1322,7 +1325,7 @@ function Workspace({ session, onLogout }) {
                       </button>
                     </div>
                   </div>
-                  {notifications.length === 0 ? (
+                  {loadingNotifications ? <LoadingSkeleton variant="rows" label="Loading notifications" /> : notifications.length === 0 ? (
                     <p className="notif-empty-copy">No alerts right now.</p>
                   ) : (
                     <div className="notif-popover-list">
@@ -1374,7 +1377,7 @@ function Workspace({ session, onLogout }) {
         </header>
 
         <div className="workspace-content">
-          <Suspense fallback={<p role="status">Loading page...</p>}>{view}</Suspense>
+          <Suspense fallback={<LoadingSkeleton label="Loading page" />}>{view}</Suspense>
         </div>
 
         <nav className="mobile-bottom-nav" aria-label="Quick navigation">

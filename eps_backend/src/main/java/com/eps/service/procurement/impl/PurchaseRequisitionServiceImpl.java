@@ -165,16 +165,13 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     public List<PurchaseRequisitionDto> getAll() {
         EpsPrincipal actor = access.actor();
         if ("EMPLOYEE".equals(actor.role())) return getByRequester(actor.userId());
-        return repository.findAll().stream().filter(access.visible()).map(this::toDto).toList();
+        return toDtos(repository.findAll().stream().filter(access.visible()).toList());
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PurchaseRequisitionDto> getByRequester(Long userId) {
-        return repository.findByRequestedBy_UserId(userId).stream()
-                .filter(access.visible())
-                .map(this::toDto)
-                .collect(Collectors.toList());
+        return toDtos(repository.findByRequestedBy_UserId(userId).stream().filter(access.visible()).toList());
     }
 
     @Override
@@ -392,7 +389,10 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         if (entity.getTotalAmount() != null && entity.getTotalAmount().compareTo(BigDecimal.ZERO) > 0) {
             return entity.getTotalAmount();
         }
-        List<PurchaseRequisitionItem> items = itemRepository.findByPurchaseRequisition_RequestId(entity.getRequestId());
+        return totalFromItems(entity, itemRepository.findByPurchaseRequisition_RequestId(entity.getRequestId()));
+    }
+
+    private BigDecimal totalFromItems(PurchaseRequisition entity, List<PurchaseRequisitionItem> items) {
         BigDecimal sub = items.stream()
                 .map(it -> {
                     BigDecimal p = it.getEstimatedPrice() != null ? it.getEstimatedPrice() : BigDecimal.ZERO;
@@ -504,7 +504,19 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         return (user.getFirstName() + " " + (user.getLastName() != null ? user.getLastName() : "")).trim();
     }
 
+    private List<PurchaseRequisitionDto> toDtos(List<PurchaseRequisition> requests) {
+        if (requests.isEmpty()) return List.of();
+        var ids = requests.stream().map(PurchaseRequisition::getRequestId).toList();
+        var byRequest = itemRepository.findByPurchaseRequisition_RequestIdInOrderByItemId(ids).stream()
+                .collect(Collectors.groupingBy(item -> item.getPurchaseRequisition().getRequestId()));
+        return requests.stream().map(r -> toDto(r, byRequest.getOrDefault(r.getRequestId(), List.of()))).toList();
+    }
+
     private PurchaseRequisitionDto toDto(PurchaseRequisition entity) {
+        return toDto(entity, itemRepository.findByPurchaseRequisition_RequestId(entity.getRequestId()));
+    }
+
+    private PurchaseRequisitionDto toDto(PurchaseRequisition entity, List<PurchaseRequisitionItem> items) {
         PurchaseRequisitionDto dto = new PurchaseRequisitionDto();
         dto.setRequestId(entity.getRequestId());
         dto.setRequestNumber(entity.getRequestNumber());
@@ -530,7 +542,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         dto.setSecondQuotationName(entity.getSecondQuotationName());
         dto.setChangesRequestedNote(entity.getChangesRequestedNote());
 
-        List<PurchaseRequisitionItemDto> itemDtos = itemRepository.findByPurchaseRequisition_RequestId(entity.getRequestId())
+        List<PurchaseRequisitionItemDto> itemDtos = items
                 .stream()
                 .map(it -> PurchaseRequisitionItemDto.builder()
                         .itemId(it.getItemId())
@@ -546,7 +558,8 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                 .collect(Collectors.toList());
         dto.setItems(itemDtos);
 
-        BigDecimal computedTotal = resolveTotalAmount(entity);
+        BigDecimal computedTotal = entity.getTotalAmount() != null && entity.getTotalAmount().signum() > 0
+                ? entity.getTotalAmount() : totalFromItems(entity, items);
         BigDecimal computedTax = entity.getTaxAmount() != null && entity.getTaxAmount().compareTo(BigDecimal.ZERO) > 0
                 ? entity.getTaxAmount()
                 : computedTotal.multiply(BigDecimal.valueOf(0.18)).divide(BigDecimal.valueOf(1.18), 2, RoundingMode.HALF_UP);
